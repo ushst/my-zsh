@@ -11,6 +11,7 @@ else
 
 typeset -gA MyZshUpdaterCfg
 MyZshUpdaterCfg[repoRawBase]="https://raw.githubusercontent.com/ushst/my-zsh/main"
+MyZshUpdaterCfg[repoCommitUrl]="https://api.github.com/repos/ushst/my-zsh/commits/main"
 MyZshUpdaterCfg[remoteVersionPath]="version.txt"
 MyZshUpdaterCfg[remoteManagedPath]="zshrc.managed"
 MyZshUpdaterCfg[checkIntervalSeconds]=21600   # 6 hours
@@ -129,19 +130,41 @@ my_zsh_fetch_to() {
   return 1
 }
 
+# Resolve the branch once; raw files must all come from this immutable revision.
+my_zsh_resolve_revision() {
+  local response
+  response=$(my_zsh_fetch_stdout "${MyZshUpdaterCfg[repoCommitUrl]}") || return 1
+  if [[ "$response" =~ '"sha"[[:space:]]*:[[:space:]]*"([0-9a-f]{40})"' ]]; then
+    print -r -- "$match[1]"
+  else
+    return 1
+  fi
+}
+
 # Public entry point also takes the lock, including manual invocations.
 my_zsh_do_update_check() { my_zsh_with_lock _my_zsh_do_update_check; }
 
 _my_zsh_do_update_check() (
   umask 077
-  local repo remoteVersion localVersion stage backup hadManaged=0 hadLoader=0
-  repo="${MyZshUpdaterCfg[repoRawBase]}"
+  local repo revision remoteVersion localVersion stage backup file hadManaged=0 hadLoader=0
+  revision=$(my_zsh_resolve_revision) || return 1
+  [[ "$revision" =~ '^[0-9a-f]{40}$' ]] || return 1
+  repo="${MyZshUpdaterCfg[repoRawBase]%/*}/$revision"
   remoteVersion=$(my_zsh_fetch_stdout "${repo}/${MyZshUpdaterCfg[remoteVersionPath]}") || return 1
   [[ "$remoteVersion" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || return 1
   localVersion=$(my_zsh_get_local_version)
   [[ "$localVersion" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || localVersion=0.0.0
   if [[ -s "$my_zsh_managed_file" && -s "$my_zsh_config_dir/loader.managed.zsh" ]]; then
-    my_zsh_version_lt "$localVersion" "$remoteVersion" || return 0
+    if my_zsh_version_lt "$remoteVersion" "$localVersion"; then
+      [[ -t 1 ]] && print -r -- "[my-zsh] Installed version $localVersion is newer than $remoteVersion."
+      return 0
+    fi
+    if [[ "$localVersion" == "$remoteVersion" ]] &&
+       [[ "$(head -n 1 "$my_zsh_managed_file")" == "# my-zsh revision: $revision" ]] &&
+       [[ "$(head -n 1 "$my_zsh_config_dir/loader.managed.zsh")" == "# my-zsh revision: $revision" ]]; then
+      [[ -t 1 ]] && print -r -- "[my-zsh] Already up to date: $localVersion."
+      return 0
+    fi
   fi
   stage=$(mktemp -d "${my_zsh_config_dir}/.update.XXXXXXXX") || return 1
   trap 'rm -rf -- "$stage"' EXIT
@@ -149,8 +172,12 @@ _my_zsh_do_update_check() (
   my_zsh_fetch_to "${repo}/.zshrc" "$stage/loader" || return 1
   [[ -s "$stage/managed" && -s "$stage/loader" ]] || return 1
   zsh -n "$stage/managed" && zsh -n "$stage/loader" || return 1
-  # Reject a mixed release if version.txt changed while downloading.
-  [[ "$(my_zsh_fetch_stdout "${repo}/${MyZshUpdaterCfg[remoteVersionPath]}")" == "$remoteVersion" ]] || return 1
+  # Stamp both validated files so an old mixed installation is repaired even
+  # when its recorded version already matches the release.
+  for file in managed loader; do
+    { print -r -- "# my-zsh revision: $revision"; cat "$stage/$file"; } > "$stage/$file.stamped" || return 1
+    mv -f "$stage/$file.stamped" "$stage/$file" || return 1
+  done
   backup=$(mktemp -d "${my_zsh_state_dir}/backup.XXXXXXXX") || return 1
   if [[ -f "$my_zsh_managed_file" ]]; then
     cp -p "$my_zsh_managed_file" "$backup/managed" || return 1
@@ -189,7 +216,11 @@ my_zsh_update_check() {
     return 0
   fi
 
-  my_zsh_do_update_check || { my_zsh_schedule_offline_retry; return 1; }
+  my_zsh_do_update_check || {
+    [[ -t 1 ]] && print -u2 -- "[my-zsh] Update failed; installed configuration was preserved. Retry later."
+    my_zsh_schedule_offline_retry
+    return 1
+  }
   echo "$(date +%s)" > "${my_zsh_last_check_file}"
 }
 

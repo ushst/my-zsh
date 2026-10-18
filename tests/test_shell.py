@@ -28,6 +28,7 @@ class ShellTests(unittest.TestCase):
 print 1.0.0 > "$my_zsh_local_version_file"
 print '# old managed' > "$my_zsh_managed_file"
 print '# personal' > "$HOME/.zshrc"
+my_zsh_resolve_revision() { print aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; }
 my_zsh_fetch_stdout() { print 2.0.0; }
 my_zsh_fetch_to() { print '# valid download' > "$2"; }
 ''' + extra)
@@ -38,6 +39,44 @@ my_zsh_do_update_check || exit 1
 [[ $(cat "$HOME/.zshrc") == '# personal' ]] || exit 2
 [[ $(cat "$my_zsh_local_version_file") == 2.0.0 ]] || exit 3
 [[ -s "$my_zsh_config_dir/loader.managed.zsh" ]] || exit 4
+''')
+
+    def test_update_pins_all_files_and_repairs_same_version(self):
+        self.updater('''
+print 2.0.0 > "$my_zsh_local_version_file"
+print '# old loader' > "$my_zsh_config_dir/loader.managed.zsh"
+my_zsh_fetch_stdout() {
+  [[ "$1" == */aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/version.txt ]] || return 1
+  print 2.0.0
+}
+my_zsh_fetch_to() {
+  [[ "$1" == */aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/* ]] || return 1
+  print '# valid pinned download' > "$2"
+}
+my_zsh_do_update_check || exit 1
+[[ $(head -n 1 "$my_zsh_managed_file") == '# my-zsh revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ]] || exit 2
+[[ $(head -n 1 "$my_zsh_config_dir/loader.managed.zsh") == '# my-zsh revision: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' ]] || exit 3
+my_zsh_fetch_to() { return 1; }
+my_zsh_do_update_check || exit 4
+''')
+
+    def test_revision_response_validation(self):
+        self.run_shell(f'source "{ROOT}/.zshrc"\n' + '''
+my_zsh_fetch_stdout() { print -r -- '{"sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "other": {"sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}}'; }
+[[ $(my_zsh_resolve_revision) == aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ]] || exit 1
+my_zsh_fetch_stdout() { print -r -- '{"message": "API rate limit exceeded"}'; }
+my_zsh_resolve_revision && exit 2
+my_zsh_fetch_stdout() { print -r -- '{"sha": "main"}'; }
+my_zsh_resolve_revision && exit 3
+exit 0
+''')
+
+    def test_revision_lookup_failure_preserves_installation(self):
+        self.updater('''
+my_zsh_resolve_revision() { return 1; }
+my_zsh_do_update_check && exit 1
+[[ $(cat "$my_zsh_managed_file") == '# old managed' ]] || exit 2
+[[ $(cat "$my_zsh_local_version_file") == 1.0.0 ]] || exit 3
 ''')
 
     def test_invalid_update_rejected(self):
