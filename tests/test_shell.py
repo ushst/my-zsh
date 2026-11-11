@@ -71,12 +71,92 @@ my_zsh_resolve_revision && exit 3
 exit 0
 ''')
 
-    def test_revision_lookup_failure_preserves_installation(self):
+    def test_revision_lookup_failure_uses_branch_tip(self):
         self.updater('''
 my_zsh_resolve_revision() { return 1; }
-my_zsh_do_update_check && exit 1
-[[ $(cat "$my_zsh_managed_file") == '# old managed' ]] || exit 2
-[[ $(cat "$my_zsh_local_version_file") == 1.0.0 ]] || exit 3
+my_zsh_fetch_stdout() {
+  [[ "$1" == "$MyZshUpdaterCfg[repoRawBase]/version.txt" ]] || return 1
+  print 2.0.0
+}
+my_zsh_fetch_to() {
+  [[ "$1" == "$MyZshUpdaterCfg[repoRawBase]/"* ]] || return 1
+  [[ "$1" != *"/commit/"* ]] || return 1
+  print '# valid download' > "$2"
+}
+my_zsh_do_update_check || exit 1
+[[ $(head -n 1 "$my_zsh_managed_file") == '# my-zsh revision: branch' ]] || exit 2
+[[ $(cat "$my_zsh_local_version_file") == 2.0.0 ]] || exit 3
+''')
+
+    def test_snippet_jump_pipe_and_filters(self):
+        managed = (ROOT / 'zshrc.managed').read_text()
+        code = managed[managed.index('# --- snippet engine ---'):managed.index('# --- snippet engine end ---')]
+        self.run_shell(code + r'''
+fail() { print -r -- "FAIL $1 BUF=[$BUFFER] CUR=$CURSOR prefix=[$prefix] L=[$LBUFFER]"; exit "$1"; }
+LBUFFER='ps aux' RBUFFER=''
+_myzsh_prepare_prefix
+[[ "$prefix" == ' | ' ]] || fail 1
+LBUFFER='ps aux |' RBUFFER=''
+_myzsh_prepare_prefix
+[[ "$prefix" == ' ' ]] || fail 2
+LBUFFER='ps aux | ' RBUFFER=''
+_myzsh_prepare_prefix
+[[ -z "$prefix" ]] || fail 3
+LBUFFER='' RBUFFER=''
+_myzsh_prepare_prefix
+[[ -z "$prefix" ]] || fail 4
+LBUFFER='ps aux ' RBUFFER=''
+_myzsh_prepare_prefix
+[[ "$LBUFFER" == 'ps aux' && "$prefix" == ' | ' ]] || fail 5
+LBUFFER='echo' RBUFFER=' tail'
+_myzsh_prepare_prefix
+[[ -z "$prefix" ]] || fail 6
+_myzsh_template 2 || fail 7
+[[ "$_MYZSH_SNIPPET_MULTI" == 1 ]] || fail 8
+LBUFFER='ps aux' RBUFFER=''
+_myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI" || fail 9
+[[ "$BUFFER" == "ps aux | $_MYZSH_SNIPPET" ]] || fail 10
+[[ "${BUFFER:$CURSOR:1}" == "»" ]] || fail 11
+first=$CURSOR
+_myzsh_jump_forward || fail 12
+(( CURSOR > first )) || fail 13
+[[ "${BUFFER:$CURSOR:1}" == "»" ]] || fail 14
+[[ "${BUFFER:$((CURSOR-1)):1}" == "1" ]] || fail 15
+_myzsh_jump_back || fail 16
+(( CURSOR == first )) || fail 17
+_myzsh_jump_forward || fail 18
+if _myzsh_jump_forward; then fail 19; fi
+_myzsh_strip_markers
+[[ "$BUFFER" != *«* && "$BUFFER" != *»* ]] || fail 20
+[[ "$BUFFER" == "ps aux | awk -F ':' '{print \$1}'" ]] || fail 21
+_myzsh_template 1 || fail 22
+LBUFFER='' RBUFFER=''
+_myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI" || fail 23
+[[ "$BUFFER" != *«* ]] || fail 24
+[[ "$BUFFER" == "awk '{print \$1}'" ]] || fail 25
+[[ "${BUFFER:$((CURSOR-1)):1}" == 1 ]] || fail 26
+_myzsh_template w || fail 27
+LBUFFER='' RBUFFER=''
+_myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI" || fail 28
+[[ "$BUFFER" == 'wc -l' ]] || fail 29
+_myzsh_template a || fail 30
+LBUFFER='' RBUFFER=''
+_myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI" || fail 32
+[[ "$BUFFER" == "grep -A «10» '«»'" ]] || fail 33
+_myzsh_jump_forward || fail 34
+_myzsh_strip_markers
+[[ "$BUFFER" == "grep -A 10 ''" ]] || fail 36
+[[ "${BUFFER:$((CURSOR-1)):1}" == "'" && "${BUFFER:$CURSOR:1}" == "'" ]] || fail 37
+_myzsh_template gp || fail 38
+LBUFFER='' RBUFFER=''
+_myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI" || fail 39
+[[ "$BUFFER" == "grep ''" ]] || fail 40
+_myzsh_template f || fail 41
+LBUFFER='' RBUFFER=''
+_myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI" || fail 42
+_myzsh_jump_forward || fail 43
+_myzsh_strip_markers
+[[ "$BUFFER" == "cut -d':' -f1" ]] || fail 44
 ''')
 
     def test_invalid_update_rejected(self):

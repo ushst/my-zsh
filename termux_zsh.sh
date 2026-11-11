@@ -6,7 +6,7 @@ if [[ -f "${BASH_SOURCE[0]}" && -f "$(dirname "${BASH_SOURCE[0]}")/install.sh" ]
 fi
 installer=$(mktemp)
 trap 'rm -f "$installer"' EXIT
-url="https://raw.githubusercontent.com/ushst/my-zsh/main/install.sh"
+url="https://ush.st/zsh/install.sh"
 if command -v curl >/dev/null 2>&1; then
   curl -fsSL --connect-timeout 5 --max-time 30 "$url" -o "$installer"
 else

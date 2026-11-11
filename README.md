@@ -3,17 +3,18 @@
 Автоматически обновляемая и оптимизированная конфигурация ZSH.
 
 Установка:
-`bash -c "$(curl -fsSL https://raw.githubusercontent.com/ushst/my-zsh/main/install.sh)"`
+`bash -c "$(curl -fsSL https://ush.st/zsh/install.sh)"`
 
 Для Termux:
-`bash -c "$(curl -fsSL https://raw.githubusercontent.com/ushst/my-zsh/main/termux_zsh.sh)"`
+`bash -c "$(curl -fsSL https://ush.st/zsh/termux_zsh.sh)"`
 
 ## Быстрые команды
 - **`mkcd <папка>`** / **`take`** — создать папку и сразу перейти в нее.
 - **`gclone <author/repo или url>`** / **`gclcd`** — клонировать git-репозиторий и сразу перейти в него.
 - **`zsh-faq`** / **`myzsh-faq`** — посмотреть справку по встроенным командам прямо в оболочке.
 - **`msf`** — `msfconsole -q`; **`logs`** — переход в `/var/log`.
-- **Alt+A** — меню шаблонов awk с подсказками.
+- **Alt+A** — меню шаблонов: awk, `wc -l`, `grep -A/-B/-C`, cut, sed и другие. В шаблоне с несколькими полями Tab переходит к следующему.
+- Репозиторий: https://gitverse.ru/ushastoe/my-zsh . `version.txt` нужно увеличивать вручную: на GitVerse нет бота, который делал это на GitHub.
 - Полная справка: см. [FAQ.md](FAQ.md).
 
 ## Как хранить свои изменения
@@ -30,14 +31,14 @@
 Конфиг micro лежит в репо: `.microrc` и `.config/micro/syntax/shell.yaml`.
 
 Установить вручную:
-`wget -O ~/.microrc https://raw.githubusercontent.com/ushst/my-zsh/main/.microrc`
-`mkdir -p ~/.config/micro/syntax && wget -O ~/.config/micro/syntax/shell.yaml https://raw.githubusercontent.com/ushst/my-zsh/main/.config/micro/syntax/shell.yaml`
+`wget -O ~/.microrc https://ush.st/zsh/.microrc`
+`mkdir -p ~/.config/micro/syntax && wget -O ~/.config/micro/syntax/shell.yaml https://ush.st/zsh/.config/micro/syntax/shell.yaml`
 
 # NANO
-`sudo wget -O ~/.nanorc https://raw.githubusercontent.com/ushst/my-zsh/main/.nanorc`
+`sudo wget -O ~/.nanorc https://ush.st/zsh/.nanorc`
 
 # MSFCONSOLE
-`mkdir -p ~/.msf4 && wget -O ~/.msf4/msfconsole.rc https://raw.githubusercontent.com/ushst/my-zsh/main/msfconsole.rc`
+`mkdir -p ~/.msf4 && wget -O ~/.msf4/msfconsole.rc https://ush.st/zsh/msfconsole.rc`
 
 ## Обновление старой установки
 

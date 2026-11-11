@@ -1,4 +1,4 @@
-# Managed by github.com/ushst/my-zsh (do not edit; it may be overwritten).
+# Managed by https://gitverse.ru/ushastoe/my-zsh (do not edit; it may be overwritten).
 # Put your changes into ~/.zshrc.local or ~/.zshrc.d/*.zsh
 
 # Old installations update only this managed file. Upgrade their entry point once,
@@ -7,7 +7,7 @@ _my_zsh_upgrade_legacy_loader() (
   umask 077
   local entry="${ZDOTDIR:-$HOME}/.zshrc"
   local state="${XDG_STATE_HOME:-$HOME/.local/state}/my-zsh"
-  local repo="${MyZshUpdaterCfg[repoRawBase]:-https://raw.githubusercontent.com/ushst/my-zsh/main}"
+  local repo="${MyZshUpdaterCfg[repoRawBase]:-https://ush.st/zsh}"
   local work pending lock="$state/loader-migration.lock"
   [[ -f "$entry" && ! -L "$entry" ]] || return 0
   grep -q '^# Keep the entry point stable;' "$entry" && return 0
@@ -119,35 +119,244 @@ alias ports='ss -tuln'
 alias myip='ip -br addr'
 alias jlog='journalctl -b -e'
 
-# Choose an editable awk template with Alt+A (or Esc, then a).
-insert-awk() {
-  local choice left right
-  zle -R 'AWK: 1 поле | 2 разделитель | 3 фильтр | 4 сумма | 5 последнее поле | 6 строки | 7 число | другая клавиша — отмена' \
-    '1  awk '\''{print $1}'\''                         — вывести поле (0 = вся строка)' \
-    '2  awk -F '\'':'\'' '\''{print $1}'\''                  — поля разделены двоеточием' \
-    '3  awk '\''$1 == "значение" {print $0}'\''          — строки с нужным значением поля' \
-    '4  awk '\''{sum += $1} END {print sum}'\''         — сложить значения поля' \
-    '5  awk '\''{print $NF}'\''                        — последнее поле строки' \
-    '6  awk '\''END {print NR}'\''                     — количество строк' \
-    '7  awk '\''$3 > 100'\''                           — числовой фильтр по полю'
-  read -r -k 1 choice || { zle -R -c; return 0; }
-  case "$choice" in
-    1) left="awk '{print \$1"; right="}'" ;;
-    2) left="awk -F ':"; right="' '{print \$1}'" ;;
-    3) left="awk '\$1 == \""; right="\" {print \$0}'" ;;
-    4) left="awk '{sum += \$1"; right="} END {print sum}'" ;;
-    5) left="awk '{print \$NF"; right="}'" ;;
-    6) left="awk 'END {print NR}'"; right='' ;;
-    7) left="awk '\$3 > 100"; right="'" ;;
-    *) zle -R -c; return 0 ;;
-  esac
-  LBUFFER+="$left"
-  RBUFFER="$right$RBUFFER"
-  zle -R -c
+# --- snippet engine ---
+# Alt+A inserts a shell snippet. «» mark fields: Tab jumps forward, Shift+Tab back.
+# The last Tab, or accepting the line, removes the markers.
+
+_myzsh_prepare_prefix() {
+  prefix=
+  # Do not use the # glob: it needs extendedglob, which is off in zsh -f.
+  local lead="${RBUFFER%%[![:space:]]*}"
+  local right="${RBUFFER#$lead}"
+  [[ -n "$right" ]] && return 0
+  local ws="${LBUFFER##*[![:space:]]}"
+  local trimmed="${LBUFFER%$ws}"
+  [[ -z "$trimmed" ]] && return 0
+  if [[ "$trimmed" == *'||' || "$trimmed" == *'&&' || "$trimmed" == *';' ]]; then
+    [[ "$LBUFFER" == *' ' ]] || prefix=' '
+    return 0
+  fi
+  if [[ "$trimmed" == *'|' ]]; then
+    [[ "$LBUFFER" == *' ' ]] || prefix=' '
+    return 0
+  fi
+  [[ "$LBUFFER" == *' ' ]] && LBUFFER="${LBUFFER% }"
+  prefix=' | '
 }
-zle -N insert-awk
-bindkey -M emacs '^[a' insert-awk
-bindkey -M viins '^[a' insert-awk
+
+_myzsh_collect_holes() {
+  typeset -g -a _myzsh_holes
+  _myzsh_holes=()
+  local rest="$BUFFER" pre inner
+  local -i pos=0
+  while [[ "$rest" == *'«'*'»'* ]]; do
+    pre="${rest%%«*}"
+    rest="${rest#*«}"
+    pos=$(( pos + ${#pre} + 1 ))
+    inner="${rest%%»*}"
+    _myzsh_holes+=($pos $(( pos + ${#inner} )))
+    rest="${rest#*»}"
+    pos=$(( pos + ${#inner} + 1 ))
+  done
+}
+
+_myzsh_strip_one_hole() {
+  local -i start=$1 end=$2 open=start-1 close=end
+  BUFFER="${BUFFER:0:$open}${BUFFER:$start:$((end - start))}${BUFFER:$((close + 1))}"
+  if (( CURSOR > close )); then
+    CURSOR=$(( CURSOR - 2 ))
+  elif (( CURSOR > open )); then
+    CURSOR=$(( CURSOR - 1 ))
+  fi
+}
+
+_myzsh_strip_new_holes() {
+  local -i base=$1 guard=0 n i target
+  while (( guard++ < 30 )); do
+    _myzsh_collect_holes
+    n=$(( ${#_myzsh_holes} / 2 ))
+    target=0
+    for (( i = n; i >= 1; i-- )); do
+      if (( _myzsh_holes[i*2-1] >= base )); then
+        target=$i
+        break
+      fi
+    done
+    (( target == 0 )) && return 0
+    _myzsh_strip_one_hole ${_myzsh_holes[target*2-1]} ${_myzsh_holes[target*2]}
+  done
+}
+
+_myzsh_strip_markers() {
+  [[ "$BUFFER" != *'«'* && "$BUFFER" != *'»'* ]] && return 0
+  local -i i n=${#BUFFER} removed=0
+  local out='' char
+  for (( i = 0; i < n; i++ )); do
+    char="${BUFFER:$i:1}"
+    if [[ "$char" == '«' || "$char" == '»' ]]; then
+      (( i < CURSOR )) && (( removed++ ))
+      continue
+    fi
+    out+="$char"
+  done
+  BUFFER="$out"
+  CURSOR=$(( CURSOR - removed ))
+  (( CURSOR < 0 )) && CURSOR=0
+  return 0
+}
+
+_myzsh_jump_forward() {
+  local -i i n
+  _myzsh_collect_holes
+  n=$(( ${#_myzsh_holes} / 2 ))
+  (( n == 0 )) && return 1
+  for (( i = 1; i <= n; i++ )); do
+    if (( _myzsh_holes[i*2-1] > CURSOR )); then
+      CURSOR=${_myzsh_holes[i*2]}
+      return 0
+    fi
+  done
+  return 1
+}
+
+_myzsh_jump_back() {
+  local -i i n
+  _myzsh_collect_holes
+  n=$(( ${#_myzsh_holes} / 2 ))
+  (( n == 0 )) && return 1
+  for (( i = n; i >= 1; i-- )); do
+    if (( _myzsh_holes[i*2] < CURSOR )); then
+      CURSOR=${_myzsh_holes[i*2]}
+      return 0
+    fi
+  done
+  return 1
+}
+
+_myzsh_template() {
+  typeset -g _MYZSH_SNIPPET= _MYZSH_SNIPPET_MULTI=0
+  case "$1" in
+    1) _MYZSH_SNIPPET="awk '{print \$«1»}'" ;;
+    2) _MYZSH_SNIPPET="awk -F '«:»' '{print \$«1»}'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    3) _MYZSH_SNIPPET="awk '\$«1» == \"«»\" {print \$0}'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    4) _MYZSH_SNIPPET="awk '{sum += \$«1»} END {print sum}'" ;;
+    5) _MYZSH_SNIPPET="awk '{print \$«NF»}'" ;;
+    6) _MYZSH_SNIPPET="awk 'END {print NR}'" ;;
+    7) _MYZSH_SNIPPET="awk '\$«3» > «100»'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    w) _MYZSH_SNIPPET='wc -l' ;;
+    a|ga) _MYZSH_SNIPPET="grep -A «10» '«»'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    b|gb) _MYZSH_SNIPPET="grep -B «10» '«»'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    c|gc) _MYZSH_SNIPPET="grep -C «10» '«»'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    gp) _MYZSH_SNIPPET="grep '«»'" ;;
+    gi) _MYZSH_SNIPPET="grep -i '«»'" ;;
+    gv) _MYZSH_SNIPPET="grep -v '«»'" ;;
+    ge) _MYZSH_SNIPPET="grep -E '«»'" ;;
+    gn) _MYZSH_SNIPPET="grep -n '«»'" ;;
+    gk) _MYZSH_SNIPPET="grep -c '«»'" ;;
+    go) _MYZSH_SNIPPET="grep -o '«»'" ;;
+    gx) _MYZSH_SNIPPET="grep -in '«»'" ;;
+    gF) _MYZSH_SNIPPET="grep -F '«»'" ;;
+    f) _MYZSH_SNIPPET="cut -d'«:»' -f«1»"; _MYZSH_SNIPPET_MULTI=1 ;;
+    u) _MYZSH_SNIPPET='sort | uniq -c | sort -nr' ;;
+    r) _MYZSH_SNIPPET="sed 's/«»/«»/g'"; _MYZSH_SNIPPET_MULTI=1 ;;
+    h) _MYZSH_SNIPPET='head -n «10»' ;;
+    t) _MYZSH_SNIPPET='tail -n «20»' ;;
+    j) _MYZSH_SNIPPET="jq '«»'" ;;
+    *) return 1 ;;
+  esac
+}
+
+_myzsh_insert_snippet() {
+  local text="$1" multi="${2:-0}"
+  local left right
+  local -i base i n
+  _myzsh_prepare_prefix
+  left="$LBUFFER"
+  right="$RBUFFER"
+  base=${#left}
+  BUFFER="${left}${prefix}${text}${right}"
+  CURSOR=$(( base + ${#prefix} + ${#text} ))
+  _myzsh_collect_holes
+  n=$(( ${#_myzsh_holes} / 2 ))
+  for (( i = 1; i <= n; i++ )); do
+    if (( _myzsh_holes[i*2-1] >= base )); then
+      CURSOR=${_myzsh_holes[i*2]}
+      if (( multi == 0 )); then
+        _myzsh_strip_new_holes "$base"
+      fi
+      return 0
+    fi
+  done
+}
+
+_myzsh_read_key() {
+  local key
+  read -r -k 1 key || return 1
+  if [[ "$key" == $'\e' ]]; then
+    local extra
+    while read -r -t 0.02 -k 1 extra; do :; done
+    return 1
+  fi
+  REPLY="$key"
+}
+
+_myzsh_tab_widget() {
+  if _myzsh_jump_forward; then
+    return 0
+  fi
+  _myzsh_strip_markers
+  zle myzsh-orig-expand-or-complete
+}
+
+_myzsh_backtab_widget() {
+  _myzsh_jump_back || true
+}
+
+insert-awk() {
+  local choice
+  zle -R 'Шаблон: цифра — awk, буква — команда, Esc — отмена. Tab переходит между «».' \
+    '1 поле   2 -F и поле   3 фильтр   4 сумма   5 последнее   6 строки   7 число' \
+    'w wc -l    a grep -A 10    b -B 10    c -C 10    g другие grep' \
+    'f cut -d -f    u sort|uniq -c    r sed    h head -n    t tail -n    j jq'
+  _myzsh_read_key || { zle -R -c; return 0; }
+  choice="$REPLY"
+  if [[ "$choice" == g ]]; then
+    zle -R 'grep: p паттерн  i -i  v -v  e -E  n -n  k -c  o -o  x -in  F -F  a -A  b -B  c -C' \
+      'Esc — отмена. У -A/-B/-C сначала число контекста, Tab — к паттерну.'
+    _myzsh_read_key || { zle -R -c; return 0; }
+    choice="g$REPLY"
+  fi
+  _myzsh_template "$choice" || { zle -R -c; return 0; }
+  _myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI"
+  zle -R -c
+  if (( _MYZSH_SNIPPET_MULTI )); then
+    zle -M 'Tab — следующее «», Shift+Tab — назад. Последний Tab или Enter убирает скобки.'
+  fi
+}
+
+_myzsh_bind_snippets() {
+  zmodload zsh/zle || return 0
+  zmodload zsh/parameter || true
+  zmodload zsh/zleparameter || true
+  zle -N insert-awk
+  zle -N _myzsh_tab_widget
+  zle -N _myzsh_backtab_widget
+  zle -N _myzsh_strip_markers
+  if ! zle -l myzsh-orig-expand-or-complete >/dev/null 2>&1; then
+    zle -A expand-or-complete myzsh-orig-expand-or-complete
+  fi
+  bindkey -M emacs '^[a' insert-awk
+  bindkey -M viins '^[a' insert-awk
+  bindkey -M emacs '^I' _myzsh_tab_widget
+  bindkey -M viins '^I' _myzsh_tab_widget
+  bindkey -M emacs '^[[Z' _myzsh_backtab_widget
+  bindkey -M viins '^[[Z' _myzsh_backtab_widget
+  autoload -Uz add-zle-hook-widget
+  add-zle-hook-widget line-finish _myzsh_strip_markers || true
+  return 0
+}
+_myzsh_bind_snippets
+# --- snippet engine end ---
 
 
 function a() {
@@ -249,9 +458,12 @@ myzsh_faq() {
   .. / ...                     : Вверх на один / два каталога (Oh My Zsh)
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
-  Alt+A / Esc, затем a         : Меню awk с примерами: 1 поле, 2 разделитель,
-                                3 фильтр, 4 сумма, 5 последнее поле, 6 число строк,
-                                7 числовой фильтр; другая клавиша — отмена
+  Alt+A / Esc, затем a         : Меню шаблонов. 1–7 awk (2 прыгает с разделителя на поле),
+                                w wc -l, a/b/c grep -A/-B/-C 10, g другие grep,
+                                f cut, u sort|uniq -c, r sed, h head, t tail, j jq
+  Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
+                                убирает скобки. Если строка уже начата, перед
+                                фильтром ставится « | »
   Ctrl+E / End                 : В конец команды после редактирования шаблона
   Повторный Alt+A вставляет новый шаблон, а не заменяет предыдущий.
 

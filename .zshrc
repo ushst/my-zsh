@@ -10,8 +10,11 @@ if [[ -z ${_MY_ZSH_LOADER_ACTIVE:-} && -s "${XDG_CONFIG_HOME:-$HOME/.config}/my-
 else
 
 typeset -gA MyZshUpdaterCfg
-MyZshUpdaterCfg[repoRawBase]="https://raw.githubusercontent.com/ushst/my-zsh/main"
-MyZshUpdaterCfg[repoCommitUrl]="https://api.github.com/repos/ushst/my-zsh/commits/main"
+# ush.st/zsh проксирует публичные файлы gitverse.ru/ushastoe/my-zsh.
+# API коммитов GitVerse без токена отвечает 401, тогда берётся верхушка ветки.
+MyZshUpdaterCfg[repoRawBase]="https://ush.st/zsh"
+MyZshUpdaterCfg[repoRawCommit]="https://ush.st/zsh/commit"
+MyZshUpdaterCfg[repoCommitUrl]="https://api.gitverse.ru/repos/ushastoe/my-zsh/commits/main"
 MyZshUpdaterCfg[remoteVersionPath]="version.txt"
 MyZshUpdaterCfg[remoteManagedPath]="zshrc.managed"
 MyZshUpdaterCfg[checkIntervalSeconds]=21600   # 6 hours
@@ -146,10 +149,15 @@ my_zsh_do_update_check() { my_zsh_with_lock _my_zsh_do_update_check; }
 
 _my_zsh_do_update_check() (
   umask 077
-  local repo revision remoteVersion localVersion stage backup file hadManaged=0 hadLoader=0
-  revision=$(my_zsh_resolve_revision) || return 1
-  [[ "$revision" =~ '^[0-9a-f]{40}$' ]] || return 1
-  repo="${MyZshUpdaterCfg[repoRawBase]%/*}/$revision"
+  local repo revision remoteVersion localVersion stage backup file hadManaged=0 hadLoader=0 pinned=0
+  revision=$(my_zsh_resolve_revision) || revision=
+  if [[ "$revision" =~ '^[0-9a-f]{40}$' ]]; then
+    pinned=1
+    repo="${MyZshUpdaterCfg[repoRawCommit]}/$revision"
+  else
+    revision=branch
+    repo="${MyZshUpdaterCfg[repoRawBase]}"
+  fi
   remoteVersion=$(my_zsh_fetch_stdout "${repo}/${MyZshUpdaterCfg[remoteVersionPath]}") || return 1
   [[ "$remoteVersion" =~ '^[0-9]+\.[0-9]+\.[0-9]+$' ]] || return 1
   localVersion=$(my_zsh_get_local_version)
@@ -172,6 +180,9 @@ _my_zsh_do_update_check() (
   my_zsh_fetch_to "${repo}/.zshrc" "$stage/loader" || return 1
   [[ -s "$stage/managed" && -s "$stage/loader" ]] || return 1
   zsh -n "$stage/managed" && zsh -n "$stage/loader" || return 1
+  if (( ! pinned )); then
+    [[ "$(my_zsh_fetch_stdout "${repo}/${MyZshUpdaterCfg[remoteVersionPath]}")" == "$remoteVersion" ]] || return 1
+  fi
   # Stamp both validated files so an old mixed installation is repaired even
   # when its recorded version already matches the release.
   for file in managed loader; do

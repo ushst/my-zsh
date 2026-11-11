@@ -20,7 +20,7 @@ cleanup_install() {
   done
 }
 trap cleanup_install EXIT
-REPO_BASE="https://raw.githubusercontent.com/ushst/my-zsh/main"
+REPO_BASE="https://ush.st/zsh"
 ZSHRC_URL="${REPO_BASE}/.zshrc"
 ZSHRC_MANAGED_URL="${REPO_BASE}/zshrc.managed"
 # =============================
