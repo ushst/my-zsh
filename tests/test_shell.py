@@ -159,6 +159,51 @@ _myzsh_strip_markers
 [[ "$BUFFER" == "cut -d':' -f1" ]] || fail 44
 ''')
 
+    def test_snippet_picker_filter_keys_and_layout(self):
+        managed = (ROOT / 'zshrc.managed').read_text()
+        code = managed[managed.index('# --- snippet engine ---'):managed.index('# --- snippet engine end ---')]
+        self.run_shell(code + r'''
+export NO_COLOR=1 COLUMNS=100
+_myzsh_catalog || exit 1
+(( ${#_myzsh_ids} == 26 )) || exit 2
+_myzsh_filter=
+_myzsh_refilter
+(( ${#_myzsh_shown} == 26 )) || exit 3
+_myzsh_filter=wc
+_myzsh_refilter
+(( ${#_myzsh_shown} == 1 )) || exit 4
+[[ ${_myzsh_ids[_myzsh_shown[1]]} == w ]] || exit 5
+_myzsh_filter=
+_myzsh_refilter
+_myzsh_sel=1
+_myzsh_picker_apply $'2' || exit 6
+[[ $_myzsh_picker_action == accept && $_myzsh_choice == 2 ]] || exit 7
+_myzsh_picker_apply $'\e' || exit 8
+[[ $_myzsh_picker_action == cancel ]] || exit 9
+_myzsh_filter=
+_myzsh_refilter
+_myzsh_sel=1
+_myzsh_picker_action=stay
+_myzsh_picker_apply $'\e[B' || exit 10
+(( _myzsh_sel == 2 )) || exit 11
+_myzsh_filter=g
+_myzsh_refilter
+_myzsh_picker_apply 2 || exit 12
+[[ $_myzsh_filter == g2 && $_myzsh_picker_action == stay ]] || exit 13
+_myzsh_filter=неттакого
+_myzsh_refilter
+(( ${#_myzsh_shown} == 0 )) || exit 14
+_myzsh_filter=
+_myzsh_refilter
+_myzsh_sel=1
+_myzsh_picker_repeat=0
+out=$(_myzsh_picker_paint; printf END)
+body=${out%END}
+n=${#${body//[^$'\n']}}
+(( n == 15 )) || { print -r -- "lines=$n"; exit 15; }
+[[ $body == *'разделитель и поле'* && $body == *'wc -l'* ]] || exit 16
+''')
+
     def test_invalid_update_rejected(self):
         self.updater('''
 my_zsh_fetch_to() { print 'if (' > "$2"; }

@@ -289,17 +289,6 @@ _myzsh_insert_snippet() {
   done
 }
 
-_myzsh_read_key() {
-  local key
-  read -r -k 1 key || return 1
-  if [[ "$key" == $'\e' ]]; then
-    local extra
-    while read -r -t 0.02 -k 1 extra; do :; done
-    return 1
-  fi
-  REPLY="$key"
-}
-
 _myzsh_tab_widget() {
   if _myzsh_jump_forward; then
     return 0
@@ -312,23 +301,288 @@ _myzsh_backtab_widget() {
   _myzsh_jump_back || true
 }
 
-insert-awk() {
-  local choice
-  zle -R 'Шаблон: цифра — awk, буква — команда, Esc — отмена. Tab переходит между «».' \
-    '1 поле   2 -F и поле   3 фильтр   4 сумма   5 последнее   6 строки   7 число' \
-    'w wc -l    a grep -A 10    b -B 10    c -C 10    g другие grep' \
-    'f cut -d -f    u sort|uniq -c    r sed    h head -n    t tail -n    j jq'
-  _myzsh_read_key || { zle -R -c; return 0; }
-  choice="$REPLY"
-  if [[ "$choice" == g ]]; then
-    zle -R 'grep: p паттерн  i -i  v -v  e -E  n -n  k -c  o -o  x -in  F -F  a -A  b -B  c -C' \
-      'Esc — отмена. У -A/-B/-C сначала число контекста, Tab — к паттерну.'
-    _myzsh_read_key || { zle -R -c; return 0; }
-    choice="g$REPLY"
+# Visible list for Alt+A. Ids match _myzsh_template.
+_myzsh_catalog() {
+  typeset -g -a _myzsh_ids _myzsh_groups _myzsh_names _myzsh_previews _myzsh_search
+  typeset -g -a _myzsh_multi_flags
+  _myzsh_ids=(
+    1 2 3 4 5 6 7
+    w a b c
+    gp gi gv ge gn gk go gx gF
+    f u r h t j
+  )
+  _myzsh_groups=(
+    awk awk awk awk awk awk awk
+    wc grep grep grep
+    grep grep grep grep grep grep grep grep grep
+    cut sort sed head tail jq
+  )
+  _myzsh_names=(
+    'поле'
+    'разделитель и поле'
+    'фильтр по значению'
+    'сумма поля'
+    'последнее поле'
+    'число строк'
+    'числовой фильтр'
+    'число строк'
+    'контекст после'
+    'контекст до'
+    'контекст вокруг'
+    'паттерн'
+    'без регистра'
+    'инвертировать'
+    'регулярное'
+    'номер строки'
+    'сколько совпало'
+    'только совпадение'
+    'номер и регистр'
+    'как написано'
+    'поле по разделителю'
+    'частота строк'
+    'замена'
+    'начало файла'
+    'конец файла'
+    'json'
+  )
+  (( ${#_myzsh_ids} == ${#_myzsh_groups} && ${#_myzsh_ids} == ${#_myzsh_names} )) || return 1
+  _myzsh_previews=()
+  _myzsh_multi_flags=()
+  _myzsh_search=()
+  local i prev
+  for (( i = 1; i <= ${#_myzsh_ids}; i++ )); do
+    _myzsh_template "${_myzsh_ids[i]}" || return 1
+    prev="${_MYZSH_SNIPPET//«/}"
+    prev="${prev//»/}"
+    _myzsh_previews+=("$prev")
+    _myzsh_multi_flags+=("$_MYZSH_SNIPPET_MULTI")
+    _myzsh_search+=("${(L)_myzsh_groups[i]} ${(L)_myzsh_names[i]} ${(L)prev} ${(L)_myzsh_ids[i]}")
+  done
+}
+
+_myzsh_refilter() {
+  typeset -g -a _myzsh_shown
+  _myzsh_shown=()
+  local i q="${(L)_myzsh_filter}"
+  for (( i = 1; i <= ${#_myzsh_ids}; i++ )); do
+    if [[ -z "$q" || "${_myzsh_search[i]}" == *"$q"* ]]; then
+      _myzsh_shown+=("$i")
+    fi
+  done
+}
+
+_myzsh_is_hotkey() {
+  local id
+  for id in "${_myzsh_ids[@]}"; do
+    [[ "$id" == "$1" ]] && return 0
+  done
+  return 1
+}
+
+# One already-assembled key: arrows, Enter, Esc, Backspace or a typed character.
+_myzsh_picker_apply() {
+  local seq="$1"
+  typeset -g _myzsh_picker_action=stay
+  case "$seq" in
+    ($'\e')
+      _myzsh_picker_action=cancel
+      return 0
+      ;;
+    ($'\e[A'|$'\eOA'|$'\x10')
+      if (( ${#_myzsh_shown} == 0 )); then
+        return 0
+      elif (( _myzsh_sel > 1 )); then
+        (( _myzsh_sel-- ))
+      else
+        _myzsh_sel=${#_myzsh_shown}
+      fi
+      ;;
+    ($'\e[B'|$'\eOB'|$'\x0e')
+      if (( ${#_myzsh_shown} == 0 )); then
+        return 0
+      elif (( _myzsh_sel < ${#_myzsh_shown} )); then
+        (( _myzsh_sel++ ))
+      else
+        _myzsh_sel=1
+      fi
+      ;;
+    ($'\e[5~')
+      (( _myzsh_sel -= 6 ))
+      (( _myzsh_sel < 1 )) && _myzsh_sel=1
+      ;;
+    ($'\e[6~')
+      (( _myzsh_sel += 6 ))
+      ;;
+    ($'\e[H'|$'\e[1~'|$'\eOH')
+      _myzsh_sel=1
+      ;;
+    ($'\e[F'|$'\e[4~'|$'\eOF')
+      _myzsh_sel=${#_myzsh_shown}
+      (( _myzsh_sel < 1 )) && _myzsh_sel=1
+      ;;
+    ($'\r'|$'\n')
+      (( ${#_myzsh_shown} )) || return 0
+      _myzsh_picker_action=accept
+      _myzsh_choice="${_myzsh_ids[_myzsh_shown[_myzsh_sel]]}"
+      return 0
+      ;;
+    ($'\x7f'|$'\b')
+      _myzsh_filter="${_myzsh_filter%?}"
+      _myzsh_refilter
+      _myzsh_sel=1
+      ;;
+    ($'\x15')
+      _myzsh_filter=
+      _myzsh_refilter
+      _myzsh_sel=1
+      ;;
+    (*)
+      if [[ ${#seq} -eq 1 && "$seq" == [[:print:]] ]]; then
+        if [[ -z "$_myzsh_filter" ]] && _myzsh_is_hotkey "$seq"; then
+          _myzsh_picker_action=accept
+          _myzsh_choice="$seq"
+          return 0
+        fi
+        _myzsh_filter+="$seq"
+        _myzsh_refilter
+        _myzsh_sel=1
+      fi
+      ;;
+  esac
+  if (( _myzsh_sel < 1 )); then
+    _myzsh_sel=1
   fi
-  _myzsh_template "$choice" || { zle -R -c; return 0; }
+  if (( ${#_myzsh_shown} > 0 && _myzsh_sel > ${#_myzsh_shown} )); then
+    _myzsh_sel=${#_myzsh_shown}
+  fi
+}
+
+_myzsh_picker_colors() {
+  typeset -g _c0= _c1= _c2= _c3= _c4= _cb=
+  [[ -n "${NO_COLOR:-}" || "${TERM:-}" == dumb ]] && return 0
+  _c0=$'\e[0m'
+  _c1=$'\e[1m'
+  _c2=$'\e[38;5;245m'
+  _c3=$'\e[38;5;43m'
+  _c4=$'\e[38;5;108m'
+  _cb=$'\e[48;5;236m'
+}
+
+_myzsh_picker_paint() {
+  _myzsh_picker_colors
+  local cols=${COLUMNS:-80}
+  (( cols < 48 )) && cols=48
+  local -i win=12 total=${#_myzsh_shown} top=1 row idx avail
+  typeset -g _myzsh_picker_lines=15
+  if (( _myzsh_picker_repeat )); then
+    printf '\e[%dA' "$_myzsh_picker_lines"
+  fi
+  typeset -g _myzsh_picker_repeat=1
+  if (( total > win )); then
+    top=$(( _myzsh_sel - win / 2 ))
+    (( top < 1 )) && top=1
+    (( top > total - win + 1 )) && top=$(( total - win + 1 ))
+  fi
+  printf '%sвставить шаблон%s   %s↑↓  Enter  Esc  Backspace%s\e[K\n' \
+    "$_c1" "$_c0" "$_c2" "$_c0"
+  printf '%s1–7 w a b c — сразу, пока фильтр пуст. Потом Tab ходит по полям «»%s\e[K\n' \
+    "$_c2" "$_c0"
+  local id group name preview keydisp mark
+  for (( row = 0; row < win; row++ )); do
+    idx=$(( top + row ))
+    if (( total == 0 && row == 0 )); then
+      printf '%s  ничего не найдено%s\e[K\n' "$_c2" "$_c0"
+      continue
+    fi
+    if (( idx < 1 || idx > total )); then
+      printf '\e[2K\n'
+      continue
+    fi
+    idx="${_myzsh_shown[idx]}"
+    id="${_myzsh_ids[idx]}"
+    group="${_myzsh_groups[idx]}"
+    name="${_myzsh_names[idx]}"
+    preview="${_myzsh_previews[idx]}"
+    (( _myzsh_multi_flags[idx] )) && preview+='  · Tab'
+    avail=$(( cols - 36 ))
+    (( avail < 16 )) && avail=16
+    preview="${preview:0:$avail}"
+    while (( ${#group} < 4 )); do group+=' '; done
+    group="${group:0:4}"
+    while (( ${#name} < 22 )); do name+=' '; done
+    name="${name:0:22}"
+    keydisp='  '
+    [[ ${#id} == 1 ]] && keydisp="$id "
+    if (( row + top == _myzsh_sel )); then
+      printf '%s%s▌%s %s%s%s %s%s%s %s%s%s %s%s%s\e[K\n' \
+        "$_cb" "$_c3" "$_c0$_cb" \
+        "$_c3" "$keydisp" "$_c0$_cb" \
+        "$_c2" "$group" "$_c0$_cb" \
+        "$_c1" "$name" "$_c0$_cb" \
+        "$_c4" "$preview" "$_c0"
+    else
+      printf '  %s%s%s %s%s%s %s%s%s %s%s%s\e[K\n' \
+        "$_c2" "$keydisp" "$_c0" \
+        "$_c2" "$group" "$_c0" \
+        "$name" \
+        "$_c4" "$preview" "$_c0"
+    fi
+  done
+  local count_label
+  if (( total )); then
+    count_label="${_myzsh_sel}/${total}"
+  else
+    count_label="0/${#_myzsh_ids}"
+  fi
+  printf '%sфильтр%s %s%s%s%s  %s%s%s\e[K\n' \
+    "$_c2" "$_c0" "$_c1" "$_myzsh_filter" "$_c3" "▍" \
+    "$_c2" "$count_label" "$_c0"
+}
+
+_myzsh_picker_clear() {
+  (( _myzsh_picker_repeat )) || return 0
+  local -i i
+  printf '\e[%dA' "$_myzsh_picker_lines"
+  for (( i = 0; i < _myzsh_picker_lines; i++ )); do
+    printf '\e[2K\n'
+  done
+  printf '\e[%dA' "$_myzsh_picker_lines"
+  typeset -g _myzsh_picker_repeat=0
+}
+
+_myzsh_picker() {
+  typeset -g _myzsh_filter= _myzsh_sel=1 _myzsh_choice= _myzsh_picker_repeat=0
+  _myzsh_refilter
+  printf '\e[?25l'
+  {
+    local key seq
+    _myzsh_picker_paint
+    while true; do
+      read -r -k 1 key || { typeset -g _myzsh_picker_action=cancel; break; }
+      seq="$key"
+      if [[ "$key" == $'\e' ]]; then
+        while read -r -t 0.02 -k 1 key; do
+          seq+="$key"
+        done
+      fi
+      _myzsh_picker_apply "$seq"
+      [[ "$_myzsh_picker_action" == stay ]] || break
+      _myzsh_picker_paint
+    done
+  } always {
+    _myzsh_picker_clear
+    printf '\e[?25h'
+  }
+  [[ "$_myzsh_picker_action" == accept ]]
+}
+
+insert-awk() {
+  zle -I
+  _myzsh_catalog || { zle reset-prompt; return 0; }
+  _myzsh_picker || { zle reset-prompt; return 0; }
+  zle reset-prompt
+  _myzsh_template "$_myzsh_choice" || return 0
   _myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI"
-  zle -R -c
   if (( _MYZSH_SNIPPET_MULTI )); then
     zle -M 'Tab — следующее «», Shift+Tab — назад. Последний Tab или Enter убирает скобки.'
   fi
@@ -458,9 +712,9 @@ myzsh_faq() {
   .. / ...                     : Вверх на один / два каталога (Oh My Zsh)
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
-  Alt+A / Esc, затем a         : Меню шаблонов. 1–7 awk (2 прыгает с разделителя на поле),
-                                w wc -l, a/b/c grep -A/-B/-C 10, g другие grep,
-                                f cut, u sort|uniq -c, r sed, h head, t tail, j jq
+  Alt+A / Esc, затем a         : Список шаблонов. ↑↓ выбор, буквы фильтруют,
+                                Enter вставляет, Esc отмена. 1–7, w, a, b, c
+                                вставляют сразу, пока фильтр пустой
   Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
                                 убирает скобки. Если строка уже начата, перед
                                 фильтром ставится « | »
