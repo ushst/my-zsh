@@ -205,7 +205,7 @@ n=${#${body//[^$'\n']}}
 [[ $body == *'разделитель и поле'* && $body == *'┌'* && $body == *'print $1'* ]] || exit 16
 while IFS= read -r line; do
   w=${(m)#line}
-  (( w == 99 )) || { print -r -- "width=$w [$line]"; exit 17; }
+  (( w == 79 )) || { print -r -- "width=$w [$line]"; exit 17; }
 done <<< "${body%$'\n'}"
 _myzsh_picker_apply $'\e[C' || exit 18
 [[ ${_myzsh_groups[_myzsh_shown[_myzsh_sel]]} == wc ]] || exit 19

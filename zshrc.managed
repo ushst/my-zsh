@@ -580,6 +580,9 @@ _myzsh_menu_span() {
 _myzsh_picker_paint() {
   _myzsh_picker_colors
   local cols=${COLUMNS:-80}
+  (( cols < 1 )) && cols=80
+  # A wide terminal would draw an almost empty bar. Keep a compact panel.
+  (( cols > 80 )) && cols=80
   (( cols < 48 )) && cols=48
   # One column stays free so a full line plus newline does not wrap.
   typeset -g -i _myzsh_menu_cols=$(( cols - 1 )) _myzsh_left_w=12
@@ -690,21 +693,43 @@ _myzsh_picker_clear() {
   typeset -g _myzsh_picker_repeat=0
 }
 
+# One key, including a full arrow sequence. Silent, so the terminal does not
+# print ^[OA under the menu. Stops as soon as the sequence is complete, so the
+# next key is not swallowed.
+_myzsh_read_seq() {
+  local key more
+  read -s -r -k 1 key || return 1
+  REPLY=$key
+  [[ $key == $'\e' ]] || return 0
+  while read -s -r -t 0.08 -k 1 more; do
+    REPLY+="$more"
+    case $REPLY in
+      ($'\e[A'|$'\e[B'|$'\e[C'|$'\e[D'|$'\eOA'|$'\eOB'|$'\eOC'|$'\eOD')
+        return 0
+        ;;
+      ($'\e[H'|$'\e[F'|$'\eOH'|$'\eOF')
+        return 0
+        ;;
+      ($'\e['*~)
+        return 0
+        ;;
+    esac
+    (( ${#REPLY} >= 6 )) && return 0
+  done
+  return 0
+}
+
 _myzsh_picker() {
   typeset -g _myzsh_filter= _myzsh_sel=1 _myzsh_choice= _myzsh_picker_repeat=0
   _myzsh_refilter
+  [[ -n ${WIDGET:-} ]] && zle -R
   printf '\e[?25l'
   {
-    local key seq
+    local seq
     _myzsh_picker_paint
     while true; do
-      read -r -k 1 key || { typeset -g _myzsh_picker_action=cancel; break; }
-      seq="$key"
-      if [[ "$key" == $'\e' ]]; then
-        while read -r -t 0.02 -k 1 key; do
-          seq+="$key"
-        done
-      fi
+      _myzsh_read_seq || { typeset -g _myzsh_picker_action=cancel; break; }
+      seq=$REPLY
       _myzsh_picker_apply "$seq"
       [[ "$_myzsh_picker_action" == stay ]] || break
       _myzsh_picker_paint
