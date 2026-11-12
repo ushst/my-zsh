@@ -564,14 +564,19 @@ _myzsh_menu_sections() {
   [[ -n "$prev" ]] && _myzsh_sec_end+=(${#_myzsh_shown})
 }
 
-_myzsh_menu_row() {
-  local left="$1" right="$2" ls="$3" rs="$4" l r
-  _myzsh_fit "$left" "$_myzsh_left_w"
-  l="$REPLY"
-  _myzsh_fit "$right" "$_myzsh_right_w"
-  r="$REPLY"
-  printf '%s│%s%s%s%s│%s%s%s%s│%s\n' \
-    "$_c5" "$ls" "$l" "$_c0" "$_c5" "$rs" "$r" "$_c0" "$_c5" "$_c0"
+_myzsh_menu_rule() {
+  local lc="$1" rc="$2" left="$3" right="$4"
+  local -i inner=$(( _myzsh_menu_cols - 2 ))
+  local -i lw=${(m)#left} rw=${(m)#right} fill
+  (( lw + rw > inner )) && right='' && rw=0
+  fill=$(( inner - lw - rw ))
+  (( fill < 1 )) && fill=1
+  local dashes
+  printf -v dashes '%*s' "$fill" ''
+  dashes=${dashes// /─}
+  printf '%s%s%s%s%s%s%s%s%s%s\n' \
+    "$_c5" "$lc" "$_c1$_c3" "$left" "$_c0" \
+    "$_c5" "$dashes" "$_c2" "$right" "$_c5${rc}${_c0}"
 }
 
 _myzsh_menu_span() {
@@ -580,30 +585,45 @@ _myzsh_menu_span() {
   printf '%s│%s%s%s%s│%s\n' "$_c5" "$style" "$REPLY" "$_c0" "$_c5" "$_c0"
 }
 
+# One command row. Number, name and the command itself, padded to the panel.
+_myzsh_menu_item() {
+  local num="$1" name="$2" preview="$3" selected="$4"
+  local -i inner=$(( _myzsh_menu_cols - 2 ))
+  local mark=' ' key="$num"
+  (( selected )) && mark='▸'
+  while (( ${(m)#key} < 2 )); do key+=' '; done
+  local prefix="${mark} ${key} "
+  _myzsh_fit "$name" 22
+  local nm="$REPLY"
+  local -i room=$(( inner - ${(m)#prefix} - 22 - 2 ))
+  (( room < 0 )) && room=0
+  _myzsh_fit "$preview" "$room"
+  local pv="$REPLY"
+  if (( selected )); then
+    printf '%s│%s%s%s%s│%s\n' "$_c5" "$_cb$_c1" "${prefix}${nm}  ${pv}" "$_c0" "$_c5" "$_c0"
+  else
+    printf '%s│%s%s%s%s%s%s%s%s│%s\n' \
+      "$_c5" "$_c3" "$prefix" "$_c0" "$nm" "$_c2" "  ${pv}" "$_c0" "$_c5" "$_c0"
+  fi
+}
+
 _myzsh_picker_paint() {
   _myzsh_picker_colors
   local cols=${COLUMNS:-80}
   (( cols < 1 )) && cols=80
-  # A wide terminal would draw an almost empty bar. Keep a compact panel.
-  (( cols > 80 )) && cols=80
-  (( cols < 48 )) && cols=48
-  # One column stays free so a full line plus newline does not wrap.
-  typeset -g -i _myzsh_menu_cols=$(( cols - 1 )) _myzsh_left_w=12
-  typeset -g -i _myzsh_right_w=$(( _myzsh_menu_cols - _myzsh_left_w - 3 ))
-  local -i body=12
-  if [[ -n "${LINES:-}" ]] && (( LINES < 24 )); then
-    body=$(( LINES - 8 ))
-    (( body < 5 )) && body=5
-    (( body > 12 )) && body=12
-  fi
-  if (( _myzsh_picker_repeat )); then
-    printf '\e[%dA' "$_myzsh_picker_lines"
-  fi
-  typeset -g _myzsh_picker_repeat=1 _myzsh_picker_lines=$(( body + 6 ))
+  # Wide terminals stay a narrow panel. One column is left free so a full
+  # line plus newline does not wrap.
+  (( cols > 66 )) && cols=66
+  (( cols < 56 )) && cols=56
+  typeset -g -i _myzsh_menu_cols=$(( cols - 1 ))
   _myzsh_menu_sections
-  local -i s cur=0 start=0 end=0 count=0 pos=1 top=1 r shown_i idx
-  local mark key name left right lstyle rstyle preview meta hint
-  local title=' шаблоны ' dashes= left_bar= right_bar=
+  local -i s cur=0 start=0 end=0 count=0 pos=1 top=1 max_items=12
+  local -i old_lines=${_myzsh_picker_lines:-0} i shown_i idx room
+  local name preview meta hint piece style used_text
+  if [[ -n "${LINES:-}" ]] && (( LINES > 0 && LINES < 36 )); then
+    max_items=$(( LINES - 12 ))
+    (( max_items < 3 )) && max_items=3
+  fi
   if (( ${#_myzsh_sec_name} )); then
     for (( s = 1; s <= ${#_myzsh_sec_name}; s++ )); do
       if (( _myzsh_sel >= _myzsh_sec_start[s] && _myzsh_sel <= _myzsh_sec_end[s] )); then
@@ -616,73 +636,90 @@ _myzsh_picker_paint() {
     end=${_myzsh_sec_end[cur]}
     count=$(( end - start + 1 ))
     pos=$(( _myzsh_sel - start + 1 ))
-    if (( count > body )); then
-      top=$(( pos - body / 2 ))
+    if (( count > max_items )); then
+      top=$(( pos - max_items / 2 ))
       (( top < 1 )) && top=1
-      (( top > count - body + 1 )) && top=$(( count - body + 1 ))
+      (( top > count - max_items + 1 )) && top=$(( count - max_items + 1 ))
     fi
   fi
-  meta=' 0 '
-  (( ${#_myzsh_shown} )) && meta=" ${_myzsh_sel}/${#_myzsh_shown} "
-  local -i tw=${(m)#title} mw=${(m)#meta}
-  local -i ld=$(( _myzsh_left_w - tw )) rd=$(( _myzsh_right_w - mw ))
-  (( ld < 0 )) && ld=0
-  (( rd < 0 )) && rd=0
-  printf -v left_bar '%*s' "$ld" ''
-  printf -v right_bar '%*s' "$rd" ''
-  left_bar=${left_bar// /─}
-  right_bar=${right_bar// /─}
-  printf '%s┌%s%s%s%s%s┬%s%s%s%s┐%s\n' \
-    "$_c5" "$_c1$_c3" "$title" "$_c0" "$_c5" "$left_bar" \
-    "$right_bar" "$_c2" "$meta" "$_c5" "$_c0"
-  for (( r = 0; r < body; r++ )); do
-    left=''
-    lstyle="$_c2"
-    if (( r + 1 <= ${#_myzsh_sec_name} )); then
-      mark=' '
-      if (( r + 1 == cur )); then
-        mark='▸'
-        lstyle="$_cb$_c3$_c1"
-      fi
-      left="${mark} ${_myzsh_sec_name[r + 1]}"
+  local -i shown_items=count
+  (( shown_items > max_items )) && shown_items=$max_items
+  (( shown_items < 1 )) && shown_items=1
+  # top, sections, rule, items, rule, preview, footer, bottom
+  local -i lines=$(( shown_items + 7 ))
+  if (( _myzsh_picker_repeat && old_lines > 0 )); then
+    printf '\e[%dA' "$old_lines"
+    for (( i = 0; i < old_lines; i++ )); do
+      printf '\e[2K\n'
+    done
+    printf '\e[%dA' "$old_lines"
+  fi
+  typeset -g _myzsh_picker_repeat=1 _myzsh_picker_lines=$lines
+  meta=' '
+  (( count > 0 )) && meta=" ${_myzsh_sec_name[cur]} ${pos}/${count} "
+  _myzsh_menu_rule '┌' '┐' ' шаблоны ' "$meta"
+  # Sections on one line. The current one is marked.
+  local -i inner=$(( _myzsh_menu_cols - 2 )) used=0
+  printf '%s│' "$_c5"
+  for (( s = 1; s <= ${#_myzsh_sec_name}; s++ )); do
+    if (( s == cur )); then
+      piece=" ▸ ${_myzsh_sec_name[s]}"
+      style="$_c1$_c3"
+    else
+      piece="   ${_myzsh_sec_name[s]}"
+      style="$_c2"
     fi
-    right=''
-    rstyle=
-    if (( count > 0 )); then
-      shown_i=$(( start + top + r - 1 ))
-      if (( shown_i >= start && shown_i <= end )); then
-        idx="${_myzsh_shown[shown_i]}"
-        key="$(( shown_i - start + 1 ))"
-        while (( ${(m)#key} < 2 )); do key+=' '; done
-        mark=' '
-        if (( shown_i == _myzsh_sel )); then
-          mark='▸'
-          rstyle="$_cb$_c1"
-        fi
-        right="${mark} ${key} ${_myzsh_names[idx]}"
-      fi
+    room=$(( inner - used ))
+    (( room <= 0 )) && break
+    if (( ${(m)#piece} > room )); then
+      _myzsh_fit ' …' "$room"
+      printf '%s%s%s' "$_c2" "$REPLY" "$_c0"
+      used=$inner
+      break
     fi
-    _myzsh_menu_row "$left" "$right" "$lstyle" "$rstyle"
+    printf '%s%s%s' "$style" "$piece" "$_c0"
+    (( used += ${(m)#piece} ))
   done
-  printf -v dashes '%*s' $(( _myzsh_menu_cols - 2 )) ''
-  dashes=${dashes// /─}
-  printf '%s├%s┤%s\n' "$_c5" "$dashes" "$_c0"
-  if (( ${#_myzsh_shown} )); then
+  if (( count == 0 && used == 0 )); then
+    piece='  ничего не найдено'
+    printf '%s%s%s' "$_c2" "$piece" "$_c0"
+    used=${(m)#piece}
+  fi
+  room=$(( inner - used ))
+  (( room < 0 )) && room=0
+  printf -v used_text '%*s' "$room" ''
+  printf '%s%s│%s\n' "$used_text" "$_c5" "$_c0"
+  _myzsh_menu_rule '├' '┤' '' ''
+  if (( count == 0 )); then
+    _myzsh_menu_span '  ничего не найдено' "$_c2"
+  else
+    for (( i = 0; i < shown_items; i++ )); do
+      shown_i=$(( start + top + i - 1 ))
+      if (( shown_i < start || shown_i > end )); then
+        _myzsh_menu_span '' ''
+        continue
+      fi
+      idx="${_myzsh_shown[shown_i]}"
+      preview="${_myzsh_previews[idx]}"
+      _myzsh_menu_item "$(( shown_i - start + 1 ))" "${_myzsh_names[idx]}" "$preview" $(( shown_i == _myzsh_sel ))
+    done
+  fi
+  _myzsh_menu_rule '├' '┤' '' ''
+  if (( count )); then
     idx="${_myzsh_shown[_myzsh_sel]}"
     preview=" ${_myzsh_previews[idx]}"
-    (( _myzsh_multi_flags[idx] )) && preview+='    Tab ходит по «»'
+    (( _myzsh_multi_flags[idx] )) && preview+='    Tab по полям «»'
   else
-    preview=' ничего не найдено'
+    preview=' '
   fi
   _myzsh_menu_span "$preview" "$_c4"
   if [[ -z "$_myzsh_filter" ]]; then
-    hint=' ↑↓ раздел   1–9 вставить   Enter   Esc'
+    hint=' поиск ▍    1–9 вставить    ↑↓ раздел    Enter    Esc'
   else
-    hint=' ↑↓ раздел   Enter   Esc   Backspace стирает'
+    hint=" поиск ${_myzsh_filter}▍    ↑↓ раздел    Enter    Esc"
   fi
   _myzsh_menu_span "$hint" "$_c2"
-  _myzsh_menu_span " фильтр ${_myzsh_filter}▍" "$_c1"
-  printf '%s└%s┘%s\n' "$_c5" "$dashes" "$_c0"
+  _myzsh_menu_rule '└' '┘' '' ''
 }
 
 _myzsh_picker_clear() {
@@ -880,10 +917,10 @@ myzsh_faq() {
   .. / ...                     : Вверх на один / два каталога (Oh My Zsh)
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
-  Alt+A / Esc, затем a         : Меню шаблонов. Слева раздел, справа команды.
-                                ↑↓ меняет раздел, цифра 1–9 вставляет
-                                команду этого раздела. Enter — первую,
-                                Esc отмена. Буквы фильтруют список
+  Alt+A / Esc, затем a         : Меню шаблонов. Разделы сверху, команды
+                                списком под ними. ↑↓ меняет раздел,
+                                цифра 1–9 вставляет команду. Enter —
+                                подсвеченную. Esc отмена. Буквы фильтруют
   Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
                                 убирает скобки. Если строка уже начата, перед
                                 фильтром ставится « | »

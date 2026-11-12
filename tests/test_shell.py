@@ -201,11 +201,11 @@ _myzsh_picker_repeat=0
 out=$(_myzsh_picker_paint; printf END)
 body=${out%END}
 n=${#${body//[^$'\n']}}
-(( n == 18 )) || { print -r -- "lines=$n"; exit 15; }
+(( n == 14 )) || { print -r -- "lines=$n"; exit 15; }
 [[ $body == *'разделитель и поле'* && $body == *'┌'* && $body == *'print $1'* ]] || exit 16
 while IFS= read -r line; do
   w=${(m)#line}
-  (( w == 79 )) || { print -r -- "width=$w [$line]"; exit 17; }
+  (( w == 65 )) || { print -r -- "width=$w [$line]"; exit 17; }
 done <<< "${body%$'\n'}"
 _myzsh_picker_apply $'\e[C' || exit 18
 (( _myzsh_sel == 2 )) || exit 19
