@@ -623,12 +623,13 @@ _myzsh_picker_paint() {
   (( cols < 56 )) && cols=56
   typeset -g -i _myzsh_menu_cols=$(( cols - 1 ))
   _myzsh_menu_sections
-  local -i s cur=0 start=0 end=0 count=0 pos=1 top=1 max_items=12
-  local -i old_lines=${_myzsh_picker_lines:-0} i shown_i idx room
-  local name preview meta hint piece style used_text
-  if [[ -n "${LINES:-}" ]] && (( LINES > 0 && LINES < 36 )); then
+  local -i s cur=0 start=0 end=0 count=0 pos=1 top=1 max_items=7
+  local -i old_lines=${_myzsh_picker_lines:-0} i shown_i idx room again=${_myzsh_picker_repeat:-0}
+  local name preview meta hint piece style used_text frame up
+  if [[ -n "${LINES:-}" ]] && (( LINES > 0 && LINES < 28 )); then
     max_items=$(( LINES - 12 ))
     (( max_items < 3 )) && max_items=3
+    (( max_items > 7 )) && max_items=7
   fi
   if (( ${#_myzsh_sec_name} )); then
     for (( s = 1; s <= ${#_myzsh_sec_name}; s++ )); do
@@ -648,21 +649,12 @@ _myzsh_picker_paint() {
       (( top > count - max_items + 1 )) && top=$(( count - max_items + 1 ))
     fi
   fi
-  local -i shown_items=count
-  (( shown_items > max_items )) && shown_items=$max_items
-  (( shown_items < 1 )) && shown_items=1
-  # top, sections, rule, items, rule, preview, footer, bottom
-  local -i lines=$(( shown_items + 7 ))
-  if (( _myzsh_picker_repeat && old_lines > 0 )); then
-    printf '\e[%dA' "$old_lines"
-    for (( i = 0; i < old_lines; i++ )); do
-      printf '\e[2K\n'
-    done
-    printf '\e[%dA' "$old_lines"
-  fi
+  # The frame stays the same height, so a section change does not jump.
+  local -i lines=$(( max_items + 7 ))
   typeset -g _myzsh_picker_repeat=1 _myzsh_picker_lines=$lines
   meta=' '
   (( count > 0 )) && meta=" ${_myzsh_sec_name[cur]} ${pos}/${count} "
+  frame="$(
   _myzsh_menu_rule '┌' '┐' ' шаблоны ' "$meta"
   # Sections on one line. The current one is marked.
   local -i inner=$(( _myzsh_menu_cols - 2 )) used=0
@@ -696,20 +688,24 @@ _myzsh_picker_paint() {
   printf -v used_text '%*s' "$room" ''
   printf '%s%s│%s\n' "$used_text" "$_c5" "$_c0"
   _myzsh_menu_rule '├' '┤' '' ''
-  if (( count == 0 )); then
-    _myzsh_menu_span '  ничего не найдено' "$_c2"
-  else
-    for (( i = 0; i < shown_items; i++ )); do
-      shown_i=$(( start + top + i - 1 ))
-      if (( shown_i < start || shown_i > end )); then
+  for (( i = 0; i < max_items; i++ )); do
+    if (( count == 0 )); then
+      if (( i == 0 )); then
+        _myzsh_menu_span '  ничего не найдено' "$_c2"
+      else
         _myzsh_menu_span '' ''
-        continue
       fi
-      idx="${_myzsh_shown[shown_i]}"
-      preview="${_myzsh_previews[idx]}"
-      _myzsh_menu_item "$(( shown_i - start + 1 ))" "${_myzsh_names[idx]}" "$preview" $(( shown_i == _myzsh_sel ))
-    done
-  fi
+      continue
+    fi
+    shown_i=$(( start + top + i - 1 ))
+    if (( shown_i < start || shown_i > end )); then
+      _myzsh_menu_span '' ''
+      continue
+    fi
+    idx="${_myzsh_shown[shown_i]}"
+    preview="${_myzsh_previews[idx]}"
+    _myzsh_menu_item "$(( shown_i - start + 1 ))" "${_myzsh_names[idx]}" "$preview" $(( shown_i == _myzsh_sel ))
+  done
   _myzsh_menu_rule '├' '┤' '' ''
   if (( count )); then
     idx="${_myzsh_shown[_myzsh_sel]}"
@@ -726,16 +722,32 @@ _myzsh_picker_paint() {
   fi
   _myzsh_menu_span "$hint" "$_c2"
   _myzsh_menu_rule '└' '┘' '' ''
+  printf X
+  )"
+  frame="${frame%X}"
+  up=
+  (( again && old_lines > 0 )) && up=$'\e['${old_lines}A
+  # One write, and a synchronized frame where the terminal supports it.
+  if [[ -t 1 ]]; then
+    printf '\e[?2026h%s%s\e[?2026l' "$up" "$frame"
+  else
+    printf '%s%s' "$up" "$frame"
+  fi
 }
 
 _myzsh_picker_clear() {
   (( _myzsh_picker_repeat )) || return 0
   local -i i
-  printf '\e[%dA' "$_myzsh_picker_lines"
+  local blank=$'\e['${_myzsh_picker_lines}A
   for (( i = 0; i < _myzsh_picker_lines; i++ )); do
-    printf '\e[2K\n'
+    blank+=$'\e[2K\n'
   done
-  printf '\e[%dA' "$_myzsh_picker_lines"
+  blank+=$'\e['${_myzsh_picker_lines}A
+  if [[ -t 1 ]]; then
+    printf '\e[?2026h%s\e[?2026l' "$blank"
+  else
+    printf '%s' "$blank"
+  fi
   typeset -g _myzsh_picker_repeat=0
 }
 
