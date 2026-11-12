@@ -371,14 +371,6 @@ _myzsh_refilter() {
   done
 }
 
-_myzsh_is_hotkey() {
-  local id
-  for id in "${_myzsh_ids[@]}"; do
-    [[ "$id" == "$1" ]] && return 0
-  done
-  return 1
-}
-
 # dir is 1 or -1. Lands on the first item of the neighbouring section.
 _myzsh_menu_jump_group() {
   local dir="$1" cur g i
@@ -420,6 +412,37 @@ _myzsh_menu_jump_group() {
   fi
 }
 
+# dir is 1 or -1. Moves inside the current section and stops at its edge.
+_myzsh_menu_nudge() {
+  local dir="$1" next g cur
+  (( ${#_myzsh_shown} == 0 )) && return 0
+  next=$(( _myzsh_sel + dir ))
+  (( next < 1 || next > ${#_myzsh_shown} )) && return 0
+  cur="${_myzsh_groups[_myzsh_shown[_myzsh_sel]]}"
+  g="${_myzsh_groups[_myzsh_shown[next]]}"
+  [[ "$g" == "$cur" ]] && _myzsh_sel=$next
+}
+
+# $1 is 1-9: insert that row of the current section.
+_myzsh_menu_pick_number() {
+  local -i n="$1" i pos=0
+  local cur g
+  (( ${#_myzsh_shown} == 0 )) && return 1
+  cur="${_myzsh_groups[_myzsh_shown[_myzsh_sel]]}"
+  for (( i = 1; i <= ${#_myzsh_shown}; i++ )); do
+    g="${_myzsh_groups[_myzsh_shown[i]]}"
+    [[ "$g" == "$cur" ]] || continue
+    (( pos++ ))
+    if (( pos == n )); then
+      _myzsh_sel=$i
+      _myzsh_picker_action=accept
+      _myzsh_choice="${_myzsh_ids[_myzsh_shown[i]]}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # One already-assembled key: arrows, Enter, Esc, Backspace or a typed character.
 _myzsh_picker_apply() {
   local seq="$1"
@@ -429,36 +452,17 @@ _myzsh_picker_apply() {
       _myzsh_picker_action=cancel
       return 0
       ;;
-    ($'\e[A'|$'\eOA'|$'\x10')
-      if (( ${#_myzsh_shown} == 0 )); then
-        return 0
-      elif (( _myzsh_sel > 1 )); then
-        (( _myzsh_sel-- ))
-      else
-        _myzsh_sel=${#_myzsh_shown}
-      fi
-      ;;
-    ($'\e[B'|$'\eOB'|$'\x0e')
-      if (( ${#_myzsh_shown} == 0 )); then
-        return 0
-      elif (( _myzsh_sel < ${#_myzsh_shown} )); then
-        (( _myzsh_sel++ ))
-      else
-        _myzsh_sel=1
-      fi
-      ;;
-    ($'\e[5~')
-      (( _myzsh_sel -= 6 ))
-      (( _myzsh_sel < 1 )) && _myzsh_sel=1
-      ;;
-    ($'\e[6~')
-      (( _myzsh_sel += 6 ))
-      ;;
-    ($'\e[D'|$'\eOD')
+    ($'\e[A'|$'\eOA'|$'\x10'|$'\e[5~')
       _myzsh_menu_jump_group -1
       ;;
-    ($'\e[C'|$'\eOC')
+    ($'\e[B'|$'\eOB'|$'\x0e'|$'\e[6~')
       _myzsh_menu_jump_group 1
+      ;;
+    ($'\e[D'|$'\eOD')
+      _myzsh_menu_nudge -1
+      ;;
+    ($'\e[C'|$'\eOC')
+      _myzsh_menu_nudge 1
       ;;
     ($'\e[H'|$'\e[1~'|$'\eOH')
       _myzsh_sel=1
@@ -485,9 +489,8 @@ _myzsh_picker_apply() {
       ;;
     (*)
       if [[ ${#seq} -eq 1 && "$seq" == [[:print:]] ]]; then
-        if [[ -z "$_myzsh_filter" ]] && _myzsh_is_hotkey "$seq"; then
-          _myzsh_picker_action=accept
-          _myzsh_choice="$seq"
+        if [[ -z "$_myzsh_filter" && "$seq" == [1-9] ]]; then
+          _myzsh_menu_pick_number "$seq" && return 0
           return 0
         fi
         _myzsh_filter+="$seq"
@@ -649,7 +652,7 @@ _myzsh_picker_paint() {
       shown_i=$(( start + top + r - 1 ))
       if (( shown_i >= start && shown_i <= end )); then
         idx="${_myzsh_shown[shown_i]}"
-        key="${_myzsh_ids[idx]}"
+        key="$(( shown_i - start + 1 ))"
         while (( ${(m)#key} < 2 )); do key+=' '; done
         mark=' '
         if (( shown_i == _myzsh_sel )); then
@@ -673,9 +676,9 @@ _myzsh_picker_paint() {
   fi
   _myzsh_menu_span "$preview" "$_c4"
   if [[ -z "$_myzsh_filter" ]]; then
-    hint=' ↑↓ пункт   ←→ раздел   Enter вставить   Esc закрыть'
+    hint=' ↑↓ раздел   1–9 вставить   Enter   Esc'
   else
-    hint=' ↑↓ пункт   ←→ раздел   Enter   Esc   Backspace стирает'
+    hint=' ↑↓ раздел   Enter   Esc   Backspace стирает'
   fi
   _myzsh_menu_span "$hint" "$_c2"
   _myzsh_menu_span " фильтр ${_myzsh_filter}▍" "$_c1"
@@ -878,9 +881,9 @@ myzsh_faq() {
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
   Alt+A / Esc, затем a         : Меню шаблонов. Слева раздел, справа команды.
-                                ↑↓ пункт, ←→ раздел, буквы фильтруют,
-                                Enter вставляет, Esc отмена. 1–7, w, a, b, c
-                                вставляют сразу, пока фильтр пустой
+                                ↑↓ меняет раздел, цифра 1–9 вставляет
+                                команду этого раздела. Enter — первую,
+                                Esc отмена. Буквы фильтруют список
   Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
                                 убирает скобки. Если строка уже начата, перед
                                 фильтром ставится « | »
