@@ -304,7 +304,7 @@ _myzsh_backtab_widget() {
 # Visible list for Alt+A. Ids match _myzsh_template.
 _myzsh_catalog() {
   typeset -g -a _myzsh_ids _myzsh_groups _myzsh_names _myzsh_previews _myzsh_search
-  typeset -g -a _myzsh_multi_flags
+  typeset -g -a _myzsh_multi_flags _myzsh_helps
   _myzsh_ids=(
     1 2 3 4 5 6 7
     w a b c
@@ -345,7 +345,35 @@ _myzsh_catalog() {
     'конец файла'
     'json'
   )
-  (( ${#_myzsh_ids} == ${#_myzsh_groups} && ${#_myzsh_ids} == ${#_myzsh_names} )) || return 1
+  _myzsh_helps=(
+    'Печатает одно поле строки. Номер поля можно заменить.'
+    'Делит строку по символу и печатает поле. Tab переходит к номеру.'
+    'Оставляет строки, в которых поле равно значению.'
+    'Складывает числа в поле и печатает сумму.'
+    'Печатает последнее поле каждой строки.'
+    'Печатает, сколько строк пришло на вход.'
+    'Оставляет строки, в которых поле больше числа.'
+    'Считает количество строк.'
+    'Показывает совпадение и несколько строк после него.'
+    'Показывает совпадение и несколько строк до него.'
+    'Показывает совпадение и несколько строк вокруг.'
+    'Оставляет строки, в которых есть этот текст.'
+    'Ищет текст, не различая большие и маленькие буквы.'
+    'Показывает строки, в которых этого текста нет.'
+    'Ищет по регулярному выражению.'
+    'Ищет текст и пишет номер строки.'
+    'Пишет только число совпавших строк.'
+    'Показывает совпавший фрагмент, не всю строку.'
+    'Пишет номер строки и ищет без учёта регистра.'
+    'Ищет текст точно как написан, без шаблонов.'
+    'Берёт одно поле строки по разделителю.'
+    'Показывает, какие строки встречаются чаще всего.'
+    'Заменяет один текст другим в каждой строке.'
+    'Оставляет только первые строки.'
+    'Оставляет только последние строки.'
+    'Читает json. В кавычках — выражение jq.'
+  )
+  (( ${#_myzsh_ids} == ${#_myzsh_groups} && ${#_myzsh_ids} == ${#_myzsh_names} && ${#_myzsh_ids} == ${#_myzsh_helps} )) || return 1
   _myzsh_previews=()
   _myzsh_multi_flags=()
   _myzsh_search=()
@@ -356,7 +384,7 @@ _myzsh_catalog() {
     prev="${prev//»/}"
     _myzsh_previews+=("$prev")
     _myzsh_multi_flags+=("$_MYZSH_SNIPPET_MULTI")
-    _myzsh_search+=("${(L)_myzsh_groups[i]} ${(L)_myzsh_names[i]} ${(L)prev} ${(L)_myzsh_ids[i]}")
+    _myzsh_search+=("${(L)_myzsh_groups[i]} ${(L)_myzsh_names[i]} ${(L)prev} ${(L)_myzsh_ids[i]} ${(L)_myzsh_helps[i]}")
   done
 }
 
@@ -492,6 +520,13 @@ _myzsh_picker_apply() {
       _myzsh_filter=
       _myzsh_refilter
       _myzsh_sel=1
+      ;;
+    ($'?')
+      if (( _myzsh_help )); then
+        _myzsh_help=0
+      else
+        _myzsh_help=1
+      fi
       ;;
     (*)
       if [[ ${#seq} -eq 1 && "$seq" == [[:print:]] ]]; then
@@ -709,14 +744,22 @@ _myzsh_picker_paint() {
   _myzsh_menu_rule '├' '┤' '' ''
   if (( count )); then
     idx="${_myzsh_shown[_myzsh_sel]}"
-    preview=" ${_myzsh_previews[idx]}"
-    (( _myzsh_multi_flags[idx] )) && preview+='    Tab по полям «»'
+    if (( _myzsh_help )); then
+      preview=" ${_myzsh_helps[idx]}"
+    else
+      preview=" ${_myzsh_previews[idx]}"
+      (( _myzsh_multi_flags[idx] )) && preview+='    Tab по полям «»'
+    fi
   else
     preview=' '
   fi
   _myzsh_menu_span "$preview" "$_c4"
   if [[ -z "$_myzsh_filter" ]]; then
-    hint=' поиск ▍   ←→ раздел   ↑↓ пункт   1–9   Enter   Esc'
+    if (( _myzsh_help )); then
+      hint=' поиск ▍   ? команда   ←→ раздел   ↑↓ пункт   1–9   Enter'
+    else
+      hint=' поиск ▍   ? что делает   ←→ раздел   ↑↓ пункт   1–9   Enter'
+    fi
   else
     hint=" поиск ${_myzsh_filter}▍   ←→ раздел   ↑↓ пункт   Enter   Esc"
   fi
@@ -778,7 +821,7 @@ _myzsh_read_seq() {
 }
 
 _myzsh_picker() {
-  typeset -g _myzsh_filter= _myzsh_sel=1 _myzsh_choice= _myzsh_picker_repeat=0
+  typeset -g _myzsh_filter= _myzsh_sel=1 _myzsh_choice= _myzsh_picker_repeat=0 _myzsh_help=0
   _myzsh_refilter
   [[ -n ${WIDGET:-} ]] && zle -R
   printf '\e[?25l'
@@ -938,7 +981,8 @@ myzsh_faq() {
   Alt+A / Esc, затем a         : Меню шаблонов. Разделы сверху, команды
                                 списком под ними. ←→ меняет раздел,
                                 ↑↓ пункт, цифра 1–9 вставляет команду.
-                                Enter — подсвеченную. Esc отмена.
+                                Enter — подсвеченную. ? объясняет,
+                                что делает команда. Esc отмена.
                                 Буквы фильтруют
   Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
                                 убирает скобки. Если строка уже начата, перед

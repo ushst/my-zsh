@@ -219,6 +219,15 @@ _myzsh_picker_apply 9 || exit 22
 _myzsh_picker_apply $'\e[C' || exit 24
 out=$(_myzsh_picker_paint; printf END)
 [[ ${out%END} == *'wc -l'* && ${out%END} == *' 1  число строк'* ]] || exit 25
+_myzsh_sel=1
+_myzsh_picker_action=stay
+_myzsh_picker_apply '?' || exit 26
+(( _myzsh_help == 1 && $_myzsh_picker_action == stay )) || exit 27
+_myzsh_picker_repeat=0
+out=$(_myzsh_picker_paint; printf END)
+[[ ${out%END} == *'Печатает одно поле'* && ${out%END} == *'? команда'* ]] || exit 28
+_myzsh_picker_apply '?' || exit 29
+(( _myzsh_help == 0 )) || exit 30
 ''')
 
     def test_invalid_update_rejected(self):
