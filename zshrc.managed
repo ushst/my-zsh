@@ -452,17 +452,23 @@ _myzsh_picker_apply() {
       _myzsh_picker_action=cancel
       return 0
       ;;
-    ($'\e[A'|$'\eOA'|$'\x10'|$'\e[5~')
-      _myzsh_menu_jump_group -1
-      ;;
-    ($'\e[B'|$'\eOB'|$'\x0e'|$'\e[6~')
-      _myzsh_menu_jump_group 1
-      ;;
-    ($'\e[D'|$'\eOD')
+    ($'\e[A'|$'\eOA'|$'\x10')
       _myzsh_menu_nudge -1
       ;;
-    ($'\e[C'|$'\eOC')
+    ($'\e[B'|$'\eOB'|$'\x0e')
       _myzsh_menu_nudge 1
+      ;;
+    ($'\e[5~')
+      repeat 5 _myzsh_menu_nudge -1
+      ;;
+    ($'\e[6~')
+      repeat 5 _myzsh_menu_nudge 1
+      ;;
+    ($'\e[D'|$'\eOD')
+      _myzsh_menu_jump_group -1
+      ;;
+    ($'\e[C'|$'\eOC')
+      _myzsh_menu_jump_group 1
       ;;
     ($'\e[H'|$'\e[1~'|$'\eOH')
       _myzsh_sel=1
@@ -714,9 +720,9 @@ _myzsh_picker_paint() {
   fi
   _myzsh_menu_span "$preview" "$_c4"
   if [[ -z "$_myzsh_filter" ]]; then
-    hint=' поиск ▍    1–9 вставить    ↑↓ раздел    Enter    Esc'
+    hint=' поиск ▍   ←→ раздел   ↑↓ пункт   1–9   Enter   Esc'
   else
-    hint=" поиск ${_myzsh_filter}▍    ↑↓ раздел    Enter    Esc"
+    hint=" поиск ${_myzsh_filter}▍   ←→ раздел   ↑↓ пункт   Enter   Esc"
   fi
   _myzsh_menu_span "$hint" "$_c2"
   _myzsh_menu_rule '└' '┘' '' ''
@@ -918,9 +924,10 @@ myzsh_faq() {
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
   Alt+A / Esc, затем a         : Меню шаблонов. Разделы сверху, команды
-                                списком под ними. ↑↓ меняет раздел,
-                                цифра 1–9 вставляет команду. Enter —
-                                подсвеченную. Esc отмена. Буквы фильтруют
+                                списком под ними. ←→ меняет раздел,
+                                ↑↓ пункт, цифра 1–9 вставляет команду.
+                                Enter — подсвеченную. Esc отмена.
+                                Буквы фильтруют
   Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
                                 убирает скобки. Если строка уже начата, перед
                                 фильтром ставится « | »

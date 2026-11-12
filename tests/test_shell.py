@@ -186,7 +186,7 @@ _myzsh_refilter
 _myzsh_sel=1
 _myzsh_picker_action=stay
 _myzsh_picker_apply $'\e[B' || exit 10
-[[ ${_myzsh_groups[_myzsh_shown[_myzsh_sel]]} == wc ]] || exit 11
+(( _myzsh_sel == 2 )) || exit 11
 _myzsh_filter=g
 _myzsh_refilter
 _myzsh_picker_apply 2 || exit 12
@@ -208,7 +208,7 @@ while IFS= read -r line; do
   (( w == 65 )) || { print -r -- "width=$w [$line]"; exit 17; }
 done <<< "${body%$'\n'}"
 _myzsh_picker_apply $'\e[C' || exit 18
-(( _myzsh_sel == 2 )) || exit 19
+[[ ${_myzsh_groups[_myzsh_shown[_myzsh_sel]]} == wc ]] || exit 19
 _myzsh_sel=8
 _myzsh_picker_apply 1 || exit 20
 [[ $_myzsh_picker_action == accept && $_myzsh_choice == w ]] || exit 21
@@ -216,7 +216,7 @@ _myzsh_sel=1
 _myzsh_picker_action=stay
 _myzsh_picker_apply 9 || exit 22
 [[ $_myzsh_picker_action == stay ]] || exit 23
-_myzsh_picker_apply $'\e[B' || exit 24
+_myzsh_picker_apply $'\e[C' || exit 24
 out=$(_myzsh_picker_paint; printf END)
 [[ ${out%END} == *'wc -l'* && ${out%END} == *' 1  число строк'* ]] || exit 25
 ''')
