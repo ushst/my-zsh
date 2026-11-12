@@ -164,6 +164,7 @@ _myzsh_strip_markers
         code = managed[managed.index('# --- snippet engine ---'):managed.index('# --- snippet engine end ---')]
         self.run_shell(code + r'''
 export NO_COLOR=1 COLUMNS=100
+unset LINES
 _myzsh_catalog || exit 1
 (( ${#_myzsh_ids} == 26 )) || exit 2
 _myzsh_filter=
@@ -200,8 +201,16 @@ _myzsh_picker_repeat=0
 out=$(_myzsh_picker_paint; printf END)
 body=${out%END}
 n=${#${body//[^$'\n']}}
-(( n == 15 )) || { print -r -- "lines=$n"; exit 15; }
-[[ $body == *'разделитель и поле'* && $body == *'wc -l'* ]] || exit 16
+(( n == 18 )) || { print -r -- "lines=$n"; exit 15; }
+[[ $body == *'разделитель и поле'* && $body == *'┌'* && $body == *'print $1'* ]] || exit 16
+while IFS= read -r line; do
+  w=${(m)#line}
+  (( w == 99 )) || { print -r -- "width=$w [$line]"; exit 17; }
+done <<< "${body%$'\n'}"
+_myzsh_picker_apply $'\e[C' || exit 18
+[[ ${_myzsh_groups[_myzsh_shown[_myzsh_sel]]} == wc ]] || exit 19
+out=$(_myzsh_picker_paint; printf END)
+[[ ${out%END} == *'wc -l'* ]] || exit 20
 ''')
 
     def test_invalid_update_rejected(self):
