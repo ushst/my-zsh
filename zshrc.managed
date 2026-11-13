@@ -276,6 +276,12 @@ _myzsh_template() {
     xr) _MYZSH_SNIPPET='nxc rdp «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
     xw) _MYZSH_SNIPPET='nxc winrm «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
     xl) _MYZSH_SNIPPET='nxc ldap «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    sp) _MYZSH_SNIPPET='sshcheck -probe «10.0.0.0/24»' ;;
+    si) _MYZSH_SNIPPET='sshcheck «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    ss) _MYZSH_SNIPPET='sshcheck «10.0.0.0/24» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    sc) _MYZSH_SNIPPET='sshcheck «host» -creds «creds.txt»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    sk) _MYZSH_SNIPPET='sshcheck «host» -u «user» -key-file «id_ed25519»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    sx) _MYZSH_SNIPPET='sshcheck «host» -u «user» -p «pass» -x «id»'; _MYZSH_SNIPPET_MULTI=1 ;;
     *) return 1 ;;
   esac
 }
@@ -403,13 +409,17 @@ _myzsh_catalog() {
   done
 }
 
-# Alt+V. nmap and nxc are installed here; fscan is not, so it is absent.
+# Alt+V. nmap, nxc and sshcheck are installed. fscan is not.
 _myzsh_catalog_scan() {
   typeset -g _myzsh_menu_title=сканеры
   typeset -g -a _myzsh_ids _myzsh_groups _myzsh_names _myzsh_previews _myzsh_search
   typeset -g -a _myzsh_multi_flags _myzsh_helps
-  _myzsh_ids=(np ns na nP nu nL nO xs xa xh xe xr xw xl)
-  _myzsh_groups=(nmap nmap nmap nmap nmap nmap nmap nxc nxc nxc nxc nxc nxc nxc)
+  _myzsh_ids=(np ns na nP nu nL nO xs xa xh xe xr xw xl sp si ss sc sk sx)
+  _myzsh_groups=(
+    nmap nmap nmap nmap nmap nmap nmap
+    nxc nxc nxc nxc nxc nxc nxc
+    ssh ssh ssh ssh ssh ssh
+  )
   _myzsh_names=(
     'живые хосты'
     'версии и скрипты'
@@ -425,6 +435,12 @@ _myzsh_catalog_scan() {
     'rdp'
     'winrm'
     'ldap'
+    'баннер'
+    'вход'
+    'перебор'
+    'пары логин:пароль'
+    'ключ'
+    'команда'
   )
   _myzsh_helps=(
     'Пинг сети: кто отвечает, порты не смотрит.'
@@ -441,6 +457,12 @@ _myzsh_catalog_scan() {
     'Проверяет вход по RDP.'
     'Проверяет удалённый PowerShell, WinRM.'
     'Проверяет вход в LDAP.'
+    'Проверяет, что порт открыт и это SSH. Пароль не нужен.'
+    'Один вход: хост, логин и пароль.'
+    'Те же логин и пароль на всей сети.'
+    'Файл пар логин:пароль, по одной на строку.'
+    'Вход ключом, не паролем.'
+    'Входит и выполняет одну команду.'
   )
   (( ${#_myzsh_ids} == ${#_myzsh_groups} && ${#_myzsh_ids} == ${#_myzsh_names} && ${#_myzsh_ids} == ${#_myzsh_helps} )) || return 1
   _myzsh_previews=()
@@ -1069,7 +1091,7 @@ myzsh_faq() {
   .. / ...                     : Вверх на один / два каталога (Oh My Zsh)
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
-  Alt+V / Esc, затем v         : Меню nmap и nxc. Alt+F занят:
+  Alt+V / Esc, затем v         : Меню nmap, nxc и sshcheck. Alt+F занят:
                                 это переход к следующему слову
   Alt+A / Esc, затем a         : Меню шаблонов. Разделы сверху, команды
                                 списком под ними. ←→ меняет раздел,

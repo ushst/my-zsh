@@ -229,8 +229,8 @@ out=$(_myzsh_picker_paint; printf END)
 _myzsh_picker_apply '?' || exit 29
 (( _myzsh_help == 0 )) || exit 30
 _myzsh_catalog_scan || exit 31
-(( ${#_myzsh_ids} == 14 )) || exit 32
-[[ ${_myzsh_groups[1]} == nmap && ${_myzsh_groups[8]} == nxc ]] || exit 33
+(( ${#_myzsh_ids} == 20 )) || exit 32
+[[ ${_myzsh_groups[1]} == nmap && ${_myzsh_groups[8]} == nxc && ${_myzsh_groups[15]} == ssh ]] || exit 33
 _myzsh_template np || exit 34
 [[ $_MYZSH_SNIPPET == *'-sn'* ]] || exit 35
 _myzsh_filter=
