@@ -228,6 +228,18 @@ out=$(_myzsh_picker_paint; printf END)
 [[ ${out%END} == *'Печатает одно поле'* && ${out%END} == *'? команда'* ]] || exit 28
 _myzsh_picker_apply '?' || exit 29
 (( _myzsh_help == 0 )) || exit 30
+_myzsh_catalog_scan || exit 31
+(( ${#_myzsh_ids} == 14 )) || exit 32
+[[ ${_myzsh_groups[1]} == nmap && ${_myzsh_groups[8]} == nxc ]] || exit 33
+_myzsh_template np || exit 34
+[[ $_MYZSH_SNIPPET == *'-sn'* ]] || exit 35
+_myzsh_filter=
+_myzsh_refilter
+_myzsh_sel=1
+_myzsh_help=0
+_myzsh_picker_repeat=0
+out=$(_myzsh_picker_paint; printf END)
+[[ ${out%END} == *'сканеры'* && ${out%END} == *'nmap -sn'* ]] || exit 36
 ''')
 
     def test_invalid_update_rejected(self):

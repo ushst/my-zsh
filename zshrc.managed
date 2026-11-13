@@ -262,6 +262,20 @@ _myzsh_template() {
     h) _MYZSH_SNIPPET='head -n «10»' ;;
     t) _MYZSH_SNIPPET='tail -n «20»' ;;
     j) _MYZSH_SNIPPET="jq '«»'" ;;
+    np) _MYZSH_SNIPPET='nmap -sn «10.0.0.0/24»' ;;
+    ns) _MYZSH_SNIPPET='nmap -Pn -sV -sC -T4 «host»' ;;
+    na) _MYZSH_SNIPPET='nmap -Pn -p- -T4 --open «host»' ;;
+    nP) _MYZSH_SNIPPET='nmap -Pn -sV -p «22,80,443» «host»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    nu) _MYZSH_SNIPPET='nmap -sU --top-ports «20» «host»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    nL) _MYZSH_SNIPPET='nmap -Pn -sV --script vuln «host»' ;;
+    nO) _MYZSH_SNIPPET='nmap -Pn -sV -oA «scan» «host»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    xs) _MYZSH_SNIPPET='nxc smb «10.0.0.0/24»' ;;
+    xa) _MYZSH_SNIPPET='nxc smb «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    xh) _MYZSH_SNIPPET='nxc smb «host» -u «user» -p «pass» --shares'; _MYZSH_SNIPPET_MULTI=1 ;;
+    xe) _MYZSH_SNIPPET='nxc ssh «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    xr) _MYZSH_SNIPPET='nxc rdp «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    xw) _MYZSH_SNIPPET='nxc winrm «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
+    xl) _MYZSH_SNIPPET='nxc ldap «host» -u «user» -p «pass»'; _MYZSH_SNIPPET_MULTI=1 ;;
     *) return 1 ;;
   esac
 }
@@ -303,6 +317,7 @@ _myzsh_backtab_widget() {
 
 # Visible list for Alt+A. Ids match _myzsh_template.
 _myzsh_catalog() {
+  typeset -g _myzsh_menu_title=шаблоны
   typeset -g -a _myzsh_ids _myzsh_groups _myzsh_names _myzsh_previews _myzsh_search
   typeset -g -a _myzsh_multi_flags _myzsh_helps
   _myzsh_ids=(
@@ -372,6 +387,60 @@ _myzsh_catalog() {
     'Оставляет только первые строки.'
     'Оставляет только последние строки.'
     'Читает json. В кавычках — выражение jq.'
+  )
+  (( ${#_myzsh_ids} == ${#_myzsh_groups} && ${#_myzsh_ids} == ${#_myzsh_names} && ${#_myzsh_ids} == ${#_myzsh_helps} )) || return 1
+  _myzsh_previews=()
+  _myzsh_multi_flags=()
+  _myzsh_search=()
+  local i prev
+  for (( i = 1; i <= ${#_myzsh_ids}; i++ )); do
+    _myzsh_template "${_myzsh_ids[i]}" || return 1
+    prev="${_MYZSH_SNIPPET//«/}"
+    prev="${prev//»/}"
+    _myzsh_previews+=("$prev")
+    _myzsh_multi_flags+=("$_MYZSH_SNIPPET_MULTI")
+    _myzsh_search+=("${(L)_myzsh_groups[i]} ${(L)_myzsh_names[i]} ${(L)prev} ${(L)_myzsh_ids[i]} ${(L)_myzsh_helps[i]}")
+  done
+}
+
+# Alt+V. nmap and nxc are installed here; fscan is not, so it is absent.
+_myzsh_catalog_scan() {
+  typeset -g _myzsh_menu_title=сканеры
+  typeset -g -a _myzsh_ids _myzsh_groups _myzsh_names _myzsh_previews _myzsh_search
+  typeset -g -a _myzsh_multi_flags _myzsh_helps
+  _myzsh_ids=(np ns na nP nu nL nO xs xa xh xe xr xw xl)
+  _myzsh_groups=(nmap nmap nmap nmap nmap nmap nmap nxc nxc nxc nxc nxc nxc nxc)
+  _myzsh_names=(
+    'живые хосты'
+    'версии и скрипты'
+    'все порты'
+    'свои порты'
+    'udp'
+    'уязвимости'
+    'отчёт'
+    'smb сеть'
+    'smb вход'
+    'шары'
+    'ssh'
+    'rdp'
+    'winrm'
+    'ldap'
+  )
+  _myzsh_helps=(
+    'Пинг сети: кто отвечает, порты не смотрит.'
+    'Порты, версии служб и стандартные скрипты. Без пинга.'
+    'Все TCP-порты, в выводе только открытые.'
+    'Только перечисленные порты и их версии.'
+    'Частые UDP-порты. Дольше обычного скана.'
+    'Скрипты nmap из набора vuln. Шумно и долго.'
+    'Скан с версиями и запись отчёта в три файла.'
+    'Смотрит SMB в сети: имена машин и доступность.'
+    'Вход по SMB с логином и паролем.'
+    'После входа показывает сетевые папки.'
+    'Проверяет SSH-вход с логином и паролем.'
+    'Проверяет вход по RDP.'
+    'Проверяет удалённый PowerShell, WinRM.'
+    'Проверяет вход в LDAP.'
   )
   (( ${#_myzsh_ids} == ${#_myzsh_groups} && ${#_myzsh_ids} == ${#_myzsh_names} && ${#_myzsh_ids} == ${#_myzsh_helps} )) || return 1
   _myzsh_previews=()
@@ -690,7 +759,7 @@ _myzsh_picker_paint() {
   meta=' '
   (( count > 0 )) && meta=" ${_myzsh_sec_name[cur]} ${pos}/${count} "
   frame="$(
-  _myzsh_menu_rule '┌' '┐' ' шаблоны ' "$meta"
+  _myzsh_menu_rule '┌' '┐' " ${_myzsh_menu_title:-шаблоны} " "$meta"
   # Sections on one line. The current one is marked.
   local -i inner=$(( _myzsh_menu_cols - 2 )) used=0
   printf '%s│' "$_c5"
@@ -842,10 +911,7 @@ _myzsh_picker() {
   [[ "$_myzsh_picker_action" == accept ]]
 }
 
-insert-awk() {
-  zle -I
-  _myzsh_catalog || { zle reset-prompt; return 0; }
-  _myzsh_picker || { zle reset-prompt; return 0; }
+_myzsh_insert_picked() {
   zle reset-prompt
   _myzsh_template "$_myzsh_choice" || return 0
   _myzsh_insert_snippet "$_MYZSH_SNIPPET" "$_MYZSH_SNIPPET_MULTI"
@@ -854,11 +920,34 @@ insert-awk() {
   fi
 }
 
+insert-awk() {
+  zle -I
+  _myzsh_catalog || { zle reset-prompt; return 0; }
+  _myzsh_picker || { zle reset-prompt; return 0; }
+  _myzsh_insert_picked
+}
+
+insert-scan() {
+  zle -I
+  _myzsh_catalog_scan || { zle reset-prompt; return 0; }
+  _myzsh_picker || { zle reset-prompt; return 0; }
+  _myzsh_insert_picked
+}
+
+# Bind only when the key has no command. Alt+F is forward-word, so it stays.
+_myzsh_bind_if_free() {
+  local map="$1" seq="$2" widget="$3" current
+  current="$(bindkey -M "$map" "$seq" 2>/dev/null)" || return 0
+  [[ "$current" == *undefined-key ]] || return 0
+  bindkey -M "$map" "$seq" "$widget"
+}
+
 _myzsh_bind_snippets() {
   zmodload zsh/zle || return 0
   zmodload zsh/parameter || true
   zmodload zsh/zleparameter || true
   zle -N insert-awk
+  zle -N insert-scan
   zle -N _myzsh_tab_widget
   zle -N _myzsh_backtab_widget
   zle -N _myzsh_strip_markers
@@ -867,6 +956,8 @@ _myzsh_bind_snippets() {
   fi
   bindkey -M emacs '^[a' insert-awk
   bindkey -M viins '^[a' insert-awk
+  _myzsh_bind_if_free emacs '^[v' insert-scan
+  _myzsh_bind_if_free viins '^[v' insert-scan
   bindkey -M emacs '^I' _myzsh_tab_widget
   bindkey -M viins '^I' _myzsh_tab_widget
   bindkey -M emacs '^[[Z' _myzsh_backtab_widget
@@ -978,6 +1069,8 @@ myzsh_faq() {
   .. / ...                     : Вверх на один / два каталога (Oh My Zsh)
   Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
   msf [аргументы]               : Запустить msfconsole -q (без баннера)
+  Alt+V / Esc, затем v         : Меню nmap и nxc. Alt+F занят:
+                                это переход к следующему слову
   Alt+A / Esc, затем a         : Меню шаблонов. Разделы сверху, команды
                                 списком под ними. ←→ меняет раздел,
                                 ↑↓ пункт, цифра 1–9 вставляет команду.
