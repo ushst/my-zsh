@@ -1070,64 +1070,191 @@ gclone() {
 }
 alias gclcd='gclone'
 
-# Quick FAQ / Help for my-zsh aliases and features
-myzsh_faq() {
-  cat << 'FAQ_EOF'
-=== MY-ZSH CHEAT SHEET / FAQ ===
+# User-facing help; keep it bundled so the managed updater carries it.
+my-zsh-faq() {
+  emulate -L zsh
+  local language locale_name preference="${XDG_CONFIG_HOME:-$HOME/.config}/my-zsh/faq-language"
+  case "$#:$1" in
+    0:)
+      if (( ${+MY_ZSH_LANG} )); then
+        language=$MY_ZSH_LANG
+      else
+        [[ ! -f "$preference" || ! -r "$preference" ]] || language=$(<"$preference")
+        if [[ $language != ru && $language != en ]]; then
+          locale_name=${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}
+          case "$locale_name" in
+            ru|ru[_-]*|ru.*|ru@*) language=ru ;;
+            *) language=en ;;
+          esac
+        fi
+      fi
+      ;;
+    1:-h|1:--help)
+      print -r -- 'Usage / Использование: my-zsh-faq [ru|en|--lang ru|--lang en]'
+      return 0 ;;
+    1:ru|1:en) language=$1 ;;
+    2:--lang) language=$2 ;;
+    *) print -u2 -r -- 'Usage / Использование: my-zsh-faq [ru|en|--lang ru|--lang en]'; return 2 ;;
+  esac
+  case "$language" in
+    ru) command cat <<'FAQ_RU'
+=== my-zsh: команды и справка ===
 
-[ Управление папками и гитом ]
-  mkcd <папка> / take <папка>   : Создать папку и сразу перейти в нее
-  gclone <author/repo|url> [папка] : Клонировать git репозиторий и сразу перейти в него
-  gclcd <url>                   : Алиас для gclone
+Папки, Git и архивы
+  mkcd DIR / take DIR — создать папку и перейти в неё.
+  gclone SOURCE [DIR] [опции git] / gclcd — клонировать и перейти в папку.
+    SOURCE: URL, локальный путь или owner/repo (GitHub); локальный путь в приоритете.
+  extract ARCHIVE / x ARCHIVE — распаковать .tar, .tar.gz, .tar.bz2,
+    .tar.xz, .gz, .zip, .rar или .7z; нужны соответствующие программы.
+  untargz ARCHIVE — tar -xvzf для .tar.gz.
 
-[ Терминал и awk ]
-  npm s                        : npm start (при установленном NVM)
-  logs                         : Перейти в /var/log
-  ports                        : Слушающие TCP/UDP-порты (ss -tuln)
-  myip                         : Локальные адреса интерфейсов (ip -br addr)
-  jlog [опции]                 : Журнал текущей загрузки (journalctl -b -e)
-  l / lsa                      : Файлы, включая скрытые (Oh My Zsh)
-  ll                           : Подробный список без скрытых (Oh My Zsh)
-  .. / ...                     : Вверх на один / два каталога (Oh My Zsh)
-  Ctrl+R                       : Поиск в истории; повторить для следующего совпадения
-  msf [аргументы]               : Запустить msfconsole -q (без баннера)
-  Alt+V / Esc, затем v         : Меню nmap, nxc и sshcheck. Alt+F занят:
-                                это переход к следующему слову
-  Alt+A / Esc, затем a         : Меню шаблонов. Разделы сверху, команды
-                                списком под ними. ←→ меняет раздел,
-                                ↑↓ пункт, цифра 1–9 вставляет команду.
-                                Enter — подсвеченную. ? объясняет,
-                                что делает команда. Esc отмена.
-                                Буквы фильтруют
-  Tab / Shift+Tab              : Следующее / предыдущее поле «». Последний Tab
-                                убирает скобки. Если строка уже начата, перед
-                                фильтром ставится « | »
-  Ctrl+E / End                 : В конец команды после редактирования шаблона
-  Повторный Alt+A вставляет новый шаблон, а не заменяет предыдущий.
+Терминал и пакеты
+  logs — перейти в /var/log; ports — слушающие TCP/UDP-порты (ss -tuln).
+  myip — локальные адреса (ip -br addr); jlog [опции] — journalctl -b -e.
+  a i PKG… — установить; a u — обновить списки; a up — обновить пакеты (-y);
+    a all — обе операции обновления. Использует apt или pkg (Termux).
+  npm s — npm start при настройке NVM, включая первый ленивый запуск.
+  l, lsa, ll, .., ... — сокращения Oh My Zsh для списка файлов и перехода вверх.
+  Ctrl+R — поиск в истории: повтор — более раннее совпадение, Ctrl+G — отмена.
 
-[ Внутри msfconsole — при установленном ~/.msf4/msfconsole.rc ]
-  s <запрос>                   : search <запрос>
-  so                           : show options
-  alias                        : Показать сокращения msfconsole
+Шаблоны команд
+  Alt+A (Esc, затем a) — меню шаблонов: awk, grep, wc, cut, sort, sed,
+    head, tail, jq и другие. Alt+V (Esc, затем v) — меню утилит nmap,
+    nxc и sshcheck, если клавиша свободна. Alt+F остаётся переходом по словам.
+  В меню: ←/→ — раздел, ↑/↓ — пункт, 1–9 или Enter — вставить,
+    ? — пояснение, буквы — фильтр, Esc — выход.
+  В строке: Tab / Shift+Tab — следующее / предыдущее поле «…»; последний
+    Tab убирает метки, Enter тоже убирает их и выполняет команду.
+    Ctrl+E / End — в конец строки. Если перед курсором уже есть команда,
+    а после него пусто, фильтр добавляется через « | ». Повторный Alt+A
+    вставляет ещё один шаблон, не заменяя предыдущий.
 
-[ Пакетный менеджер ]
-  a i <пакет>                   : Установить пакет (apt install / pkg install)
-  a u                           : Обновить списки пакетов (apt update)
-  a up                          : Обновить установленные пакеты (apt upgrade -y)
-  a all                         : Выполнить update + upgrade
+Запись вывода (teego)
+  Alt+T (Esc, затем t) — для набранной команды выбрать лог: Enter запускает,
+    Ctrl+C отменяет. Лог дополняется; в истории остаётся исходная команда.
+    Заменяет стандартное transpose-words; нужен teego в PATH.
+  Дочерний интерактивный Zsh в PTY сохраняет терминальные цвета, но не
+    переопределяет NO_COLOR и не гарантирует цвета на всех этапах конвейера.
+    cd/export в дочерней оболочке не меняют родительскую; локальные функции
+    и переменные не наследуются. ANSI-лог смотрите через less -R; он может
+    содержать секреты. В режиме «producer | teego LOG» цвета должен выдавать producer.
 
-[ Распаковка архивов ]
-  x <файл> / extract <файл>     : Автоматически распаковать .tar.gz, .zip, .rar, .7z и др.
-  untargz <файл>                : Распаковать .tar.gz (tar -xvzf)
+Необязательные компоненты
+  MY_ZSH_INSTALL_TEEGO, MY_ZSH_INSTALL_MICRO, MY_ZSH_INSTALL_MSFCONSOLE:
+    1 — установить, 0 — пропустить; иначе установщик спрашивает, по умолчанию нет.
+    teego: статический Linux amd64/arm64/armv7, SHA-256, без Go; Termux пропускается.
+    MY_ZSH_TEEGO_VERSION — тег релиза (по умолчанию v0.1.0).
+    micro: ~/.microrc и подсветка shell; nano: ~/.nanorc, установка вручную.
+    msf [аргументы] — msfconsole -q. Внутри msfconsole с установленным
+    ~/.msf4/msfconsole.rc доступны s (search), so (show options), alias (список).
 
-[ Управление обновлениями my-zsh ]
-  my_zsh_update_check 1         : Принудительно проверить и притянуть обновления с GitHub
-  my_zsh_do_update_check        : Проверить обновления с блокировкой и откатом
-  myzsh-faq / zsh-faq           : Вывести эту справку
+Настройки, обновление, язык
+  Личное: ~/.zshrc.local или ~/.zshrc.d/*.zsh; управляемый файл не правьте.
+  my_zsh_update_check 1 — проверить версию сразу; my_zsh_do_update_check —
+    прямая проверка под блокировкой. После обновления: exec zsh.
+  MY_ZSH_AUTOUPDATE=0 отключает автоматическую проверку.
+  my-zsh-faq [ru|en] / myzsh-faq / zsh-faq / myzsh_faq — эта справка.
+    Установщик сохраняет язык в $XDG_CONFIG_HOME/my-zsh/faq-language
+    (по умолчанию ~/.config/my-zsh/faq-language). MY_ZSH_LANG=ru|en
+    переопределяет выбор; --lang en меняет язык на один вызов.
+FAQ_RU
+    ;;
+    en) command cat <<'FAQ_EN'
+=== my-zsh: commands and FAQ ===
 
-[ Пользовательские настройки ]
-  Добавляйте свои функции и алиасы в ~/.zshrc.local или ~/.zshrc.d/*.zsh
-FAQ_EOF
+Directories, Git and archives
+  mkcd DIR / take DIR — create and enter a directory.
+  gclone SOURCE [DIR] [git options] / gclcd — clone and enter the directory.
+    SOURCE is a URL, a local path, or owner/repo (GitHub); local paths win.
+  extract ARCHIVE / x ARCHIVE — unpack .tar, .tar.gz, .tar.bz2, .tar.xz,
+    .gz, .zip, .rar or .7z; requires the corresponding archive utility.
+  untargz ARCHIVE — run tar -xvzf for .tar.gz.
+
+Terminal and packages
+  logs — enter /var/log; ports — list listening TCP/UDP ports (ss -tuln).
+  myip — local addresses (ip -br addr); jlog [options] — journalctl -b -e.
+  a i PKG… — install; a u — refresh lists; a up — upgrade packages (-y);
+    a all — refresh then upgrade. Uses apt or pkg (Termux).
+  npm s — npm start with NVM configured, including the first lazy invocation.
+  l, lsa, ll, .., ... — Oh My Zsh listing and parent-directory shortcuts.
+  Ctrl+R — search history; repeat for an older match, Ctrl+G to cancel.
+
+Command snippets
+  Alt+A (Esc, then a) — open awk, grep, wc, cut, sort, sed, head, tail, jq
+    and other templates. Alt+V (Esc, then v) — menu for nmap, nxc and
+    sshcheck, if the key is free. Alt+F still moves forward a word.
+  In the menu: ←/→ section, ↑/↓ item, 1–9 or Enter to insert,
+    ? for an explanation, letters to filter, Esc to close.
+  In the command line: Tab / Shift+Tab move between «…» fields; the last
+    Tab clears the markers. Enter also clears them and runs the command.
+    Ctrl+E / End moves to the end. If a command precedes the cursor and
+    nothing follows it, a filter is inserted with “ | ”. Alt+A again inserts
+    another snippet; it does not replace the previous one.
+
+Output logging (teego)
+  Alt+T (Esc, then t) — pick a log for the command you typed. Enter runs it;
+    Ctrl+C cancels. The log is appended to; history keeps the original command.
+    Replaces transpose-words and requires teego on PATH.
+  The interactive child Zsh runs in a PTY. Terminal colors can survive, but
+    NO_COLOR still applies and earlier pipeline stages may disable colors.
+    cd/export do not change the parent; unexported variables/functions are
+    not inherited. View ANSI logs with less -R; logs may contain secrets.
+    With “producer | teego LOG”, the producer must emit colors itself.
+
+Optional components
+  MY_ZSH_INSTALL_TEEGO, MY_ZSH_INSTALL_MICRO, MY_ZSH_INSTALL_MSFCONSOLE:
+    1 installs, 0 skips; otherwise the installer asks, defaulting to no.
+    teego: static Linux amd64/arm64/armv7, SHA-256, no Go; skipped on Termux.
+    MY_ZSH_TEEGO_VERSION selects a release tag (default v0.1.0).
+    micro: ~/.microrc and shell syntax; nano: install ~/.nanorc manually.
+    msf [args] — msfconsole -q. With ~/.msf4/msfconsole.rc installed,
+    s (search), so (show options) and alias (list shortcuts) work inside it.
+
+Configuration, updates and language
+  Put custom settings in ~/.zshrc.local or ~/.zshrc.d/*.zsh, not the managed file.
+  my_zsh_update_check 1 — check now; my_zsh_do_update_check — check directly
+    under the update lock. Run exec zsh afterwards to load a successful update.
+  MY_ZSH_AUTOUPDATE=0 disables automatic checks.
+  my-zsh-faq [ru|en] / myzsh-faq / zsh-faq / myzsh_faq — show this help.
+    The installer saves the language in $XDG_CONFIG_HOME/my-zsh/faq-language
+    (default ~/.config/my-zsh/faq-language). MY_ZSH_LANG=ru|en overrides it;
+    --lang ru chooses a language for one invocation.
+FAQ_EN
+    ;;
+    *) print -u2 -r -- 'FAQ language must be ru or en / Язык справки: ru или en.'; return 2 ;;
+  esac
 }
-zsh-faq() { myzsh_faq "$@"; }
-myzsh-faq() { myzsh_faq "$@"; }
+myzsh_faq() { my-zsh-faq "$@"; }
+zsh-faq() { my-zsh-faq "$@"; }
+myzsh-faq() { my-zsh-faq "$@"; }
+
+# User-installed optional tools (including teego).
+[[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"
+
+# Alt+T: run the current buffer through teego; history keeps the original.
+_my_teego_run() {
+  local original="$1" logfile="teego-$(date +%Y%m%d-%H%M%S).log"
+  print -s -- "$original"
+  vared -p 'Лог (Enter — запуск, Ctrl+C — отмена): ' logfile || return
+  [[ -n "$logfile" ]] || { print -u2 'Имя лога пустое: запуск отменён'; return 1; }
+  command teego -a "$logfile" -- zsh -ic "$original"
+}
+_my_teego_history() {
+  # The generated invocation is plumbing, not a user command.
+  [[ "$1" == '_my_teego_run '* ]] && return 1
+  return 0
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook zshaddhistory _my_teego_history
+_my_teego_widget() {
+  [[ -n "${BUFFER//[[:space:]]/}" ]] || { zle beep; return; }
+  (( $+commands[teego] )) || { zle -M 'teego не найден в PATH'; return; }
+  local original="$BUFFER"
+  BUFFER="_my_teego_run ${(q)original}"
+  zle accept-line
+}
+if [[ -o interactive ]]; then
+  zle -N _my_teego_widget
+  bindkey -M emacs '^[t' _my_teego_widget
+  bindkey -M viins '^[t' _my_teego_widget
+fi

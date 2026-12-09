@@ -1,5 +1,6 @@
 """Offline regression checks; every shell gets a disposable HOME."""
 import os
+import pty
 from pathlib import Path
 import subprocess
 import tempfile
@@ -369,10 +370,41 @@ cp "$TEST_REPO/${url##*/}" "$out"
                        PATH=str(bin_dir) + ':/usr/bin:/bin', TEST_REPO=str(ROOT),
                        MY_ZSH_INSTALL_MICRO='0', MY_ZSH_INSTALL_MSFCONSOLE='0',
                        TERMUX_VERSION='', PREFIX='')
-            for _ in range(2):
-                result = subprocess.run(['bash', str(ROOT / 'install.sh')],
-                                        env=env, capture_output=True, text=True, timeout=15)
+            installer = ['bash', str(ROOT / 'install.sh')]
+            env.pop('MY_ZSH_LANG', None)
+            env.update(LC_ALL='C', MY_ZSH_INSTALL_TEEGO='0')
+            preference = home / 'config/my-zsh/faq-language'
+
+            def install(expected, stdin=subprocess.DEVNULL, **overrides):
+                result = subprocess.run(installer, env=dict(env, **overrides), stdin=stdin,
+                                        capture_output=True, text=True, timeout=15)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(preference.read_text(), expected + '\n')
+                return result
+
+            invalid = subprocess.run(installer, env=dict(env, MY_ZSH_LANG='de'),
+                                     capture_output=True, text=True, timeout=15)
+            self.assertEqual(invalid.returncode, 2)
+            self.assertIn('MY_ZSH_LANG must be ru or en', invalid.stderr)
+            self.assertFalse((home / 'config').exists())
+            self.assertEqual((home / '.zshrc').read_text(), old)
+            self.assertNotIn('Установка зависимостей', invalid.stdout)
+
+            install('en')
+            preference.unlink()
+            install('ru', LC_ALL='', LC_MESSAGES='', LANG='ru_RU.UTF-8')
+            preference.unlink()
+            master, slave = pty.openpty()
+            try:
+                os.write(master, b'de\nru\n')
+                result = install('ru', stdin=slave)
+                self.assertIn('FAQ language', result.stderr)
+                self.assertIn('Choose ru or en', result.stderr)
+            finally:
+                os.close(slave)
+                os.close(master)
+            install('ru')
+            install('en', MY_ZSH_LANG='en')
             # A failed subsequent download must not touch installed files.
             before = (home / '.zshrc').read_bytes()
             curl.write_text('#!/bin/sh\nexit 22\n')
@@ -385,6 +417,36 @@ cp "$TEST_REPO/${url##*/}" "$out"
             self.assertEqual(migrated[0].read_text(), 'export PERSONAL=preserved\n')
             self.assertEqual((home / '.zshrc').read_text(), (ROOT / '.zshrc').read_text())
             self.assertTrue((home / 'config/my-zsh/loader.managed.zsh').is_file())
+
+    def test_bilingual_faq_public_coverage_and_precedence(self):
+        output = self.run_shell(f'source "{ROOT}/zshrc.managed"\n' + r'''
+set -e
+unset MY_ZSH_LANG
+export LC_ALL=C
+preference="$XDG_CONFIG_HOME/my-zsh/faq-language"
+mkdir -p "${preference:h}"
+print -r -- 'touch "$HOME/executed"' > "$preference"
+[[ "$(my-zsh-faq)" == *'commands and FAQ'* && ! -e "$HOME/executed" ]]
+print ru > "$preference"
+[[ "$(my-zsh-faq)" == *'команды и справка'* ]]
+[[ "$(MY_ZSH_LANG=en myzsh-faq)" == *'commands and FAQ'* ]]
+[[ "$(MY_ZSH_LANG=en zsh-faq --lang ru)" == *'команды и справка'* ]]
+[[ "$(myzsh_faq --help)" == *'Usage'* ]]
+if MY_ZSH_LANG=wrong my-zsh-faq 2>/dev/null; then exit 31; fi
+if my-zsh-faq --lang wrong 2>/dev/null; then exit 32; fi
+my-zsh-faq en
+print -- '--- language split ---'
+my-zsh-faq ru
+''')
+        english, russian = output.split('--- language split ---')
+        for faq in (english, russian):
+            for name in ('mkcd', 'take', 'gclone', 'gclcd', 'extract', 'x ARCHIVE', 'untargz',
+                         'logs', 'ports', 'myip', 'jlog', 'a i', 'a u', 'a up', 'a all', 'npm s',
+                         'Alt+A', 'Alt+V', 'Alt+T', 'Shift+Tab', 'Ctrl+R', 'PTY', 'NO_COLOR', 'less -R',
+                         'MY_ZSH_INSTALL_TEEGO', 'MY_ZSH_INSTALL_MICRO', 'MY_ZSH_INSTALL_MSFCONSOLE',
+                         'MY_ZSH_LANG', 'MY_ZSH_AUTOUPDATE', 'my_zsh_update_check', 'my_zsh_do_update_check',
+                         '~/.zshrc.local', '~/.nanorc', 'msfconsole', 'faq-language'):
+                self.assertIn(name, faq)
 
     def test_ssh_override_after_theme(self):
         def setup(home):

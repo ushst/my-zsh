@@ -7,6 +7,36 @@ export ZSH="${ZSH:-${HOME}/.oh-my-zsh}"
 ZDOTDIR="${ZDOTDIR:-${HOME}}"
 CONFIG_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/my-zsh"
 STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/my-zsh"
+# Select only the language of the built-in FAQ. Never source the preference.
+faq_language=${MY_ZSH_LANG-}
+if [[ ${MY_ZSH_LANG+x} ]]; then
+  case "$faq_language" in
+    ru|en) ;;
+    *) printf '%s\n' 'MY_ZSH_LANG must be ru or en.' >&2; exit 2 ;;
+  esac
+else
+  if [[ -f "$CONFIG_DIR/faq-language" && -r "$CONFIG_DIR/faq-language" ]]; then
+    faq_language=$(<"$CONFIG_DIR/faq-language")
+  fi
+  case "$faq_language" in
+    ru|en) ;; # Keep the existing selection, including on an interactive reinstall.
+    *)
+      case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+        ru|ru[_-]*|ru.*|ru@*) faq_language=ru ;;
+        *) faq_language=en ;;
+      esac
+      if [[ -t 0 ]]; then
+        while IFS= read -r -p "FAQ language / Язык справки (ru/en) [$faq_language]: " reply; do
+          case "$reply" in
+            '') break ;;
+            ru|en) faq_language=$reply; break ;;
+            *) printf '%s\n' 'Choose ru or en / Выберите ru или en.' >&2 ;;
+          esac
+        done
+      fi
+      ;;
+  esac
+fi
 INSTALL_TMP=$(mktemp -d)
 cleanup_install() {
   rm -rf -- "$INSTALL_TMP"
@@ -15,7 +45,7 @@ cleanup_install() {
     rmdir "$STATE_DIR/lockdir" 2>/dev/null || true
   fi
   local pending
-  for pending in "${managed_new:-}" "${loader_new:-}" "${entry_new:-}"; do
+  for pending in "${managed_new:-}" "${loader_new:-}" "${entry_new:-}" "${faq_language_new:-}"; do
     [[ -z "$pending" ]] || rm -f -- "$pending"
   done
 }
@@ -141,6 +171,9 @@ fi
 # Let the updater establish the release version rather than cache a mixed release.
 rm -f "$STATE_DIR/local_version"
 echo "[*] Резервная копия: $backup_dir"
+faq_language_new=$(mktemp "$CONFIG_DIR/.faq-language.XXXXXXXX")
+printf '%s\n' "$faq_language" > "$faq_language_new"
+mv -fT -- "$faq_language_new" "$CONFIG_DIR/faq-language"
 
 echo "[*] Создаю файл для пользовательских правок: ~/.zshrc.local (если его нет)..."
 if [ ! -f "${HOME}/.zshrc.local" ]; then
@@ -179,6 +212,53 @@ backup_if_exists() {
   fi
 }
 
+# Optional teego: download a binary and its checksum from the same release.
+install_teego() {
+  local dest="$HOME/.local/bin" stage="$INSTALL_TMP/teego"
+  local tag="${MY_ZSH_TEEGO_VERSION:-v0.1.0}" arch asset base expected actual pending
+  if command -v teego >/dev/null 2>&1 || [[ -e "$dest/teego" || -L "$dest/teego" ]]; then
+    echo "[*] teego уже существует; сохраняю без изменений."
+    return 0
+  fi
+  if [[ -n "${TERMUX_VERSION:-}" || "${PREFIX:-}" == *com.termux* || "$(uname -o 2>/dev/null)" == Android ]]; then
+    echo '[!] Бинарники teego для Linux не проверены в Termux; установите teego вручную.' >&2
+    return 1
+  fi
+  [[ "$(uname -s)" == Linux ]] || return 1
+  case "$(uname -m)" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    armv7l|armv8l) arch=arm ;;
+    *) echo '[!] Архитектура не поддерживается бинарниками teego.' >&2; return 1 ;;
+  esac
+  [[ "$tag" =~ ^v[0-9][A-Za-z0-9._-]*$ ]] || return 1
+  command -v sha256sum >/dev/null 2>&1 || return 1
+  asset="teego_linux_$arch"
+  base="https://github.com/krolchonok/teego/releases/download/$tag"
+  download_file "$base/$asset" "$stage/$asset" || return 1
+  download_file "$base/SHA256SUMS" "$stage/SHA256SUMS" || return 1
+  expected=$(awk -v asset="$asset" '$2 == asset || $2 == "*" asset { print $1 }' "$stage/SHA256SUMS") || return 1
+  actual=$(sha256sum < "$stage/$asset") || return 1
+  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ || "${actual%% *}" != "$expected" ]]; then
+    echo '[!] Контрольная сумма teego не совпала.' >&2
+    return 1
+  fi
+  mkdir -p "$dest" || return 1
+  pending=$(mktemp "$dest/.teego.XXXXXXXX") || return 1
+  # Hard-link the staged file atomically without replacing a concurrent install.
+  if ! install -m 755 "$stage/$asset" "$pending" || ! ln -T -- "$pending" "$dest/teego"; then
+    rm -f -- "$pending"
+    return 1
+  fi
+  rm -f -- "$pending"
+  echo "[*] Установлен $dest/teego; Alt+T включает запись команды в лог."
+}
+if [ "${MY_ZSH_INSTALL_TEEGO:-}" = 1 ] || ( [ "${MY_ZSH_INSTALL_TEEGO:-}" != 0 ] && ask_yes_no '[?] Установить teego для записи команд с цветами (Alt+T)?' N ); then
+  if ! install_teego; then
+    echo '[!] teego не установлен. Основная установка продолжается; Alt+T потребует teego в PATH.' >&2
+  fi
+fi
+
 # Micro
 MICRORC_URL="${REPO_BASE}/.microrc"
 MICRO_SHELL_SYNTAX_URL="${REPO_BASE}/.config/micro/syntax/shell.yaml"
@@ -206,7 +286,31 @@ echo "[*] Смена стандартной оболочки на zsh..."
 if [ -n "$TERMUX_VERSION" ] || [[ "$PREFIX" == *com.termux* ]]; then
   chsh -s zsh
 else
-  chsh -s "$(which zsh)" "$USER" || true
+  _zsh_path="$(command -v zsh)"
+  _chsh_ok=0
+  # Вариант 1: usermod (не требует пароля, нужен root/sudo)
+  if (( EUID == 0 )); then
+    usermod -s "$_zsh_path" "$USER" && _chsh_ok=1
+  elif command -v sudo >/dev/null 2>&1 && sudo -n usermod -s "$_zsh_path" "$USER" 2>/dev/null; then
+    _chsh_ok=1
+  fi
+  # Вариант 2: chsh через /etc/passwd напрямую (если есть права)
+  if (( _chsh_ok == 0 )) && command -v usermod >/dev/null 2>&1; then
+    sudo usermod -s "$_zsh_path" "$USER" && _chsh_ok=1 || true
+  fi
+  # Вариант 3: chsh с явным TTY (интерактивный режим)
+  if (( _chsh_ok == 0 )); then
+    if [[ -t 0 && -t 1 ]]; then
+      echo "[*] Введите пароль для смены оболочки на zsh:"
+      chsh -s "$_zsh_path" && _chsh_ok=1 || true
+    else
+      echo "[!] Не удалось сменить оболочку автоматически." >&2
+      echo "[!] Запустите вручную: chsh -s $_zsh_path" >&2
+    fi
+  fi
+  if (( _chsh_ok == 1 )); then
+    echo "[*] Оболочка успешно изменена на zsh."
+  fi
 fi
 
 echo "[*] Установка завершена! Запускаю новую сессию zsh..."
