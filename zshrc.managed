@@ -1036,7 +1036,7 @@ _myzsh_hist_refilter() {
 
 _myzsh_hist_paint() {
   _myzsh_picker_colors
-  local cols=${COLUMNS:-80}
+  local -i cols=${COLUMNS:-80}
   (( cols < 1 )) && cols=80
   (( cols > 80 )) && cols=80
   (( cols < 50 )) && cols=50
@@ -1063,7 +1063,7 @@ _myzsh_hist_paint() {
   local -i again=${_myzsh_hist_picker_repeat:-0}
   typeset -g _myzsh_hist_picker_repeat=1 _myzsh_hist_picker_lines=$lines
 
-  local hint filter_disp
+  local filter_disp
   if [[ -n "$_myzsh_hist_filter" ]]; then
     filter_disp="${_myzsh_hist_filter}▍"
   else
@@ -1073,69 +1073,69 @@ _myzsh_hist_paint() {
   local up=
   (( again && old_lines > 0 )) && up=$'\e['${old_lines}A
 
-  local frame
-  frame="$(
-    # Header
-    local meta=" ${total}/${#_myzsh_hist_items} "
-    local -i lw=${(m)#' история '} rw=${(m)#meta} fill
-    local dashes
-    fill=$(( cols - 2 - lw - rw ))
-    (( fill < 1 )) && fill=1
-    printf -v dashes '%*s' "$fill" ''
-    dashes="${dashes// /─}"
-    printf '%s┌%s%s история %s%s%s%s┐%s\n' \
-      "$_c5" "$_c1$_c3" '' "$_c0$_c5" "$dashes" "$_c2" "$meta" "$_c0"
+  # Build output directly (no subshell — avoids "bad substitution" with ${(m)#})
+  local out=''
 
-    # Items
-    local -i i idx shown_i
-    for (( i = 0; i < max_items; i++ )); do
-      shown_i=$(( top + i ))
-      if (( shown_i < 1 || shown_i > total )); then
-        # Empty row
-        printf -v REPLY '%*s' "$inner" ''
-        printf '%s│ %s │%s\n' "$_c5" "$REPLY" "$_c0"
-        continue
-      fi
-      idx="${_myzsh_hist_shown[shown_i]}"
-      local entry="${_myzsh_hist_items[idx]}"
-      local is_sel=$(( shown_i == sel ))
-      local mark; (( is_sel )) && mark='▸' || mark=' '
-      local prefix="${mark} "
-      local -i room=$(( inner - ${(m)#prefix} ))
-      _myzsh_fit "$entry" "$room"
-      local text="$REPLY"
-      if (( is_sel )); then
-        printf '%s│%s%s%s%s%s│%s\n' "$_c5" "$_cb$_c1" "$prefix" "$text" "$_c0" "$_c5" "$_c0"
-      else
-        printf '%s│%s%s%s%s│%s\n' "$_c5" "$_c3" "$prefix" "$text" "$_c5" "$_c0"
-      fi
-    done
+  # Header rule
+  local meta=" ${total}/${#_myzsh_hist_items} "
+  local -i lw=10 rw=${#meta} fill   # ' история ' = 10 chars visible
+  fill=$(( cols - 2 - lw - rw ))
+  (( fill < 1 )) && fill=1
+  local dashes
+  printf -v dashes '%*s' "$fill" ''
+  dashes="${dashes// /─}"
+  out+="${_c5}┌${_c1}${_c3} история ${_c0}${_c5}${dashes}${_c2}${meta}${_c5}┐${_c0}"$'\n'
 
-    # Separator
-    printf -v dashes '%*s' "$(( cols - 2 ))" ''
-    printf '%s├%s┤%s\n' "$_c5" "${dashes// /─}" "$_c0"
-
-    # Filter line
-    if (( total == 0 && ${#_myzsh_hist_filter} > 0 )); then
-      _myzsh_fit "  ничего не найдено" "$inner"
-      printf '%s│%s%s%s%s│%s\n' "$_c5" "$_c2" "$REPLY" "$_c0" "$_c5" "$_c0"
-    else
-      hint=" фильтр: ${filter_disp}   ↑↓ выбор   Enter — вставить   Esc — отмена"
-      _myzsh_fit "$hint" "$inner"
-      printf '%s│%s%s%s%s│%s\n' "$_c5" "$_c2" " фильтр: " "$_c0$_c3${filter_disp}$_c0$_c2   ↑↓   Enter   Esc$_c0$_c5" '' "$_c0"
+  # Items
+  local -i i idx shown_i is_sel room
+  local entry mark prefix text pad
+  for (( i = 0; i < max_items; i++ )); do
+    shown_i=$(( top + i ))
+    if (( shown_i < 1 || shown_i > total )); then
+      printf -v pad '%*s' "$inner" ''
+      out+="${_c5}│ ${pad} │${_c0}"$'\n'
+      continue
     fi
+    idx="${_myzsh_hist_shown[shown_i]}"
+    entry="${_myzsh_hist_items[idx]}"
+    is_sel=$(( shown_i == sel ))
+    (( is_sel )) && mark='▸' || mark=' '
+    prefix="${mark} "
+    room=$(( inner - 2 ))   # prefix is always 2 printable chars
+    _myzsh_fit "$entry" "$room"
+    text="$REPLY"
+    if (( is_sel )); then
+      out+="${_c5}│${_cb}${_c1}${prefix}${text}${_c0}${_c5}│${_c0}"$'\n'
+    else
+      out+="${_c5}│${_c3}${prefix}${_c0}${text}${_c5}│${_c0}"$'\n'
+    fi
+  done
 
-    # Footer
-    printf -v dashes '%*s' "$(( cols - 2 ))" ''
-    printf '%s└%s┘%s\n' "$_c5" "${dashes// /─}" "$_c0"
-    printf X
-  )"
-  frame="${frame%X}"
+  # Separator
+  printf -v dashes '%*s' "$(( cols - 2 ))" ''
+  dashes="${dashes// /─}"
+  out+="${_c5}├${dashes}┤${_c0}"$'\n'
+
+  # Filter / hint line
+  local hint_text
+  if (( total == 0 && ${#_myzsh_hist_filter} > 0 )); then
+    _myzsh_fit "  ничего не найдено" "$inner"
+    out+="${_c5}│${_c2}${REPLY}${_c0}${_c5}│${_c0}"$'\n'
+  else
+    hint_text=" фильтр: ${filter_disp}   ↑↓   Enter   Esc"
+    _myzsh_fit "$hint_text" "$inner"
+    out+="${_c5}│${_c2}${REPLY}${_c0}${_c5}│${_c0}"$'\n'
+  fi
+
+  # Footer rule
+  printf -v dashes '%*s' "$(( cols - 2 ))" ''
+  dashes="${dashes// /─}"
+  out+="${_c5}└${dashes}┘${_c0}"$'\n'
 
   if [[ -t 1 ]]; then
-    printf '\e[?2026h%s%s\e[?2026l' "$up" "$frame"
+    printf '\e[?2026h%s%s\e[?2026l' "$up" "$out"
   else
-    printf '%s%s' "$up" "$frame"
+    printf '%s%s' "$up" "$out"
   fi
 }
 
