@@ -999,6 +999,253 @@ _myzsh_bind_snippets() {
 _myzsh_bind_snippets
 # --- snippet engine end ---
 
+# ---------------------------------------------------------------------------
+# History picker — Alt+H
+# ---------------------------------------------------------------------------
+# Интерактивный поиск по истории: вводите слово, список фильтруется на лету.
+# ↑/↓ — выбор, Enter — вставить в строку, Esc — отмена, Ctrl+U — очистить.
+# ---------------------------------------------------------------------------
+
+_myzsh_hist_load() {
+  # Собираем уникальные строки истории (последние сверху), макс. 2000.
+  typeset -g -a _myzsh_hist_items
+  _myzsh_hist_items=()
+  local -A seen
+  local line
+  # fc -ln -1 -<N>: новые сначала
+  while IFS= read -r line; do
+    line="${line#"${line%%[! ]*}"}"   # ltrim
+    [[ -z "$line" ]] && continue
+    [[ -n "${seen[$line]}" ]] && continue
+    seen[$line]=1
+    _myzsh_hist_items+=("$line")
+    (( ${#_myzsh_hist_items} >= 2000 )) && break
+  done < <(fc -ln -2000 -1 2>/dev/null | tac)
+}
+
+_myzsh_hist_refilter() {
+  typeset -g -a _myzsh_hist_shown
+  _myzsh_hist_shown=()
+  local q="${(L)_myzsh_hist_filter}" i
+  for (( i = 1; i <= ${#_myzsh_hist_items}; i++ )); do
+    if [[ -z "$q" || "${(L)_myzsh_hist_items[i]}" == *"$q"* ]]; then
+      _myzsh_hist_shown+=("$i")
+    fi
+  done
+}
+
+_myzsh_hist_paint() {
+  _myzsh_picker_colors
+  local cols=${COLUMNS:-80}
+  (( cols < 1 )) && cols=80
+  (( cols > 80 )) && cols=80
+  (( cols < 50 )) && cols=50
+  local -i inner=$(( cols - 3 ))
+
+  local -i total=${#_myzsh_hist_shown}
+  local -i sel=${_myzsh_hist_sel:-1}
+  local -i max_items=10
+  if [[ -n "${LINES:-}" ]] && (( LINES > 0 && LINES < 22 )); then
+    max_items=$(( LINES - 8 ))
+    (( max_items < 3 )) && max_items=3
+  fi
+
+  # Scroll: keep sel visible
+  local -i top=1
+  if (( total > max_items )); then
+    top=$(( sel - max_items / 2 ))
+    (( top < 1 )) && top=1
+    (( top > total - max_items + 1 )) && top=$(( total - max_items + 1 ))
+  fi
+
+  local -i lines=$(( max_items + 4 ))
+  local -i old_lines=${_myzsh_hist_picker_lines:-0}
+  local -i again=${_myzsh_hist_picker_repeat:-0}
+  typeset -g _myzsh_hist_picker_repeat=1 _myzsh_hist_picker_lines=$lines
+
+  local hint filter_disp
+  if [[ -n "$_myzsh_hist_filter" ]]; then
+    filter_disp="${_myzsh_hist_filter}▍"
+  else
+    filter_disp='▍'
+  fi
+
+  local up=
+  (( again && old_lines > 0 )) && up=$'\e['${old_lines}A
+
+  local frame
+  frame="$(
+    # Header
+    local meta=" ${total}/${#_myzsh_hist_items} "
+    local -i lw=${(m)#' история '} rw=${(m)#meta} fill
+    local dashes
+    fill=$(( cols - 2 - lw - rw ))
+    (( fill < 1 )) && fill=1
+    printf -v dashes '%*s' "$fill" ''
+    dashes="${dashes// /─}"
+    printf '%s┌%s%s история %s%s%s%s┐%s\n' \
+      "$_c5" "$_c1$_c3" '' "$_c0$_c5" "$dashes" "$_c2" "$meta" "$_c0"
+
+    # Items
+    local -i i idx shown_i
+    for (( i = 0; i < max_items; i++ )); do
+      shown_i=$(( top + i ))
+      if (( shown_i < 1 || shown_i > total )); then
+        # Empty row
+        printf -v REPLY '%*s' "$inner" ''
+        printf '%s│ %s │%s\n' "$_c5" "$REPLY" "$_c0"
+        continue
+      fi
+      idx="${_myzsh_hist_shown[shown_i]}"
+      local entry="${_myzsh_hist_items[idx]}"
+      local is_sel=$(( shown_i == sel ))
+      local mark; (( is_sel )) && mark='▸' || mark=' '
+      local prefix="${mark} "
+      local -i room=$(( inner - ${(m)#prefix} ))
+      _myzsh_fit "$entry" "$room"
+      local text="$REPLY"
+      if (( is_sel )); then
+        printf '%s│%s%s%s%s%s│%s\n' "$_c5" "$_cb$_c1" "$prefix" "$text" "$_c0" "$_c5" "$_c0"
+      else
+        printf '%s│%s%s%s%s│%s\n' "$_c5" "$_c3" "$prefix" "$text" "$_c5" "$_c0"
+      fi
+    done
+
+    # Separator
+    printf -v dashes '%*s' "$(( cols - 2 ))" ''
+    printf '%s├%s┤%s\n' "$_c5" "${dashes// /─}" "$_c0"
+
+    # Filter line
+    if (( total == 0 && ${#_myzsh_hist_filter} > 0 )); then
+      _myzsh_fit "  ничего не найдено" "$inner"
+      printf '%s│%s%s%s%s│%s\n' "$_c5" "$_c2" "$REPLY" "$_c0" "$_c5" "$_c0"
+    else
+      hint=" фильтр: ${filter_disp}   ↑↓ выбор   Enter — вставить   Esc — отмена"
+      _myzsh_fit "$hint" "$inner"
+      printf '%s│%s%s%s%s│%s\n' "$_c5" "$_c2" " фильтр: " "$_c0$_c3${filter_disp}$_c0$_c2   ↑↓   Enter   Esc$_c0$_c5" '' "$_c0"
+    fi
+
+    # Footer
+    printf -v dashes '%*s' "$(( cols - 2 ))" ''
+    printf '%s└%s┘%s\n' "$_c5" "${dashes// /─}" "$_c0"
+    printf X
+  )"
+  frame="${frame%X}"
+
+  if [[ -t 1 ]]; then
+    printf '\e[?2026h%s%s\e[?2026l' "$up" "$frame"
+  else
+    printf '%s%s' "$up" "$frame"
+  fi
+}
+
+_myzsh_hist_clear() {
+  (( ${_myzsh_hist_picker_repeat:-0} )) || return 0
+  local -i i
+  local blank=$'\e['${_myzsh_hist_picker_lines}A
+  for (( i = 0; i < _myzsh_hist_picker_lines; i++ )); do
+    blank+=$'\e[2K\n'
+  done
+  blank+=$'\e['${_myzsh_hist_picker_lines}A
+  if [[ -t 1 ]]; then
+    printf '\e[?2026h%s\e[?2026l' "$blank"
+  else
+    printf '%s' "$blank"
+  fi
+  typeset -g _myzsh_hist_picker_repeat=0
+}
+
+_myzsh_hist_picker() {
+  typeset -g _myzsh_hist_filter= _myzsh_hist_sel=1
+  typeset -g _myzsh_hist_picker_repeat=0 _myzsh_hist_picker_lines=0
+  typeset -g _myzsh_hist_choice=
+
+  _myzsh_hist_load
+  _myzsh_hist_refilter
+
+  [[ -n ${WIDGET:-} ]] && zle -R
+  printf '\e[?25l'
+  local action=stay
+  {
+    _myzsh_hist_paint
+    while true; do
+      _myzsh_read_seq || { action=cancel; break; }
+      local seq=$REPLY
+      case "$seq" in
+        ($'\e') action=cancel; break ;;
+        ($'\r'|$'\n')
+          if (( ${#_myzsh_hist_shown} )); then
+            _myzsh_hist_choice="${_myzsh_hist_items[_myzsh_hist_shown[_myzsh_hist_sel]]}"
+            action=accept
+          fi
+          break
+          ;;
+        ($'\e[A'|$'\eOA'|$'\x10')   # Up
+          (( _myzsh_hist_sel > 1 )) && (( _myzsh_hist_sel-- ))
+          ;;
+        ($'\e[B'|$'\eOB'|$'\x0e')   # Down
+          (( _myzsh_hist_sel < ${#_myzsh_hist_shown} )) && (( _myzsh_hist_sel++ ))
+          ;;
+        ($'\e[5~')                   # PgUp
+          _myzsh_hist_sel=$(( _myzsh_hist_sel - 5 ))
+          (( _myzsh_hist_sel < 1 )) && _myzsh_hist_sel=1
+          ;;
+        ($'\e[6~')                   # PgDn
+          _myzsh_hist_sel=$(( _myzsh_hist_sel + 5 ))
+          (( _myzsh_hist_sel > ${#_myzsh_hist_shown} )) && \
+            _myzsh_hist_sel=${#_myzsh_hist_shown}
+          ;;
+        ($'\e[H'|$'\e[1~'|$'\eOH')  # Home
+          _myzsh_hist_sel=1
+          ;;
+        ($'\e[F'|$'\e[4~'|$'\eOF')  # End
+          _myzsh_hist_sel=${#_myzsh_hist_shown}
+          (( _myzsh_hist_sel < 1 )) && _myzsh_hist_sel=1
+          ;;
+        ($'\x7f'|$'\b')              # Backspace
+          _myzsh_hist_filter="${_myzsh_hist_filter%?}"
+          _myzsh_hist_refilter
+          _myzsh_hist_sel=1
+          ;;
+        ($'\x15')                    # Ctrl+U — clear filter
+          _myzsh_hist_filter=
+          _myzsh_hist_refilter
+          _myzsh_hist_sel=1
+          ;;
+        (*)
+          if [[ ${#seq} -eq 1 && "$seq" == [[:print:]] ]]; then
+            _myzsh_hist_filter+="$seq"
+            _myzsh_hist_refilter
+            _myzsh_hist_sel=1
+          fi
+          ;;
+      esac
+      (( _myzsh_hist_sel < 1 )) && _myzsh_hist_sel=1
+      (( ${#_myzsh_hist_shown} > 0 && _myzsh_hist_sel > ${#_myzsh_hist_shown} )) && \
+        _myzsh_hist_sel=${#_myzsh_hist_shown}
+      _myzsh_hist_paint
+    done
+  } always {
+    _myzsh_hist_clear
+    printf '\e[?25h'
+  }
+  [[ "$action" == accept ]]
+}
+
+_myzsh_hist_widget() {
+  zle -I
+  _myzsh_hist_picker || { zle reset-prompt; return 0; }
+  # Вставляем выбранную команду в строку (заменяем текущий буфер)
+  BUFFER="$_myzsh_hist_choice"
+  CURSOR=${#BUFFER}
+  zle reset-prompt
+}
+zle -N _myzsh_hist_widget
+# Alt+H: история. Alt+F занят (forward-word), остальные свободны.
+bindkey -M emacs '^[h' _myzsh_hist_widget
+bindkey -M viins '^[h' _myzsh_hist_widget
+# --- history picker end ---
+
 
 function a() {
   local pkg_mgr
@@ -1124,6 +1371,9 @@ my-zsh-faq() {
   npm s — npm start при настройке NVM, включая первый ленивый запуск.
   l, lsa, ll, .., ... — сокращения Oh My Zsh для списка файлов и перехода вверх.
   Ctrl+R — поиск в истории: повтор — более раннее совпадение, Ctrl+G — отмена.
+  Alt+H (Esc, затем h) — интерактивный поиск по истории: вводите слово,
+    список фильтруется на лету. ↑/↓ — выбор, Enter — вставить в строку,
+    Esc — отмена, Ctrl+U — очистить фильтр.
 
 Шаблоны команд
   Alt+A (Esc, затем a) — меню шаблонов: awk, grep, wc, cut, sort, sed,
@@ -1187,6 +1437,9 @@ Terminal and packages
   npm s — npm start with NVM configured, including the first lazy invocation.
   l, lsa, ll, .., ... — Oh My Zsh listing and parent-directory shortcuts.
   Ctrl+R — search history; repeat for an older match, Ctrl+G to cancel.
+  Alt+H (Esc, then h) — interactive history picker: type a word to filter,
+    ↑/↓ to move, Enter to insert into the command line,
+    Esc to cancel, Ctrl+U to clear the filter.
 
 Command snippets
   Alt+A (Esc, then a) — open awk, grep, wc, cut, sort, sed, head, tail, jq
