@@ -1150,8 +1150,9 @@ my-zsh-faq() {
 
 Настройки, обновление, язык
   Личное: ~/.zshrc.local или ~/.zshrc.d/*.zsh; управляемый файл не правьте.
-  my_zsh_update_check 1 — проверить версию сразу; my_zsh_do_update_check —
-    прямая проверка под блокировкой. После обновления: exec zsh.
+  myzsh-update — обновить my-zsh прямо сейчас и перезапустить оболочку.
+  my_zsh_update_check 1 — только проверить/загрузить без перезапуска;
+    my_zsh_do_update_check — прямая проверка под блокировкой.
   MY_ZSH_AUTOUPDATE=0 отключает автоматическую проверку.
   my-zsh-faq [ru|en] / myzsh-faq / zsh-faq / myzsh_faq — эта справка.
     Установщик сохраняет язык в $XDG_CONFIG_HOME/my-zsh/faq-language
@@ -1212,8 +1213,9 @@ Optional components
 
 Configuration, updates and language
   Put custom settings in ~/.zshrc.local or ~/.zshrc.d/*.zsh, not the managed file.
-  my_zsh_update_check 1 — check now; my_zsh_do_update_check — check directly
-    under the update lock. Run exec zsh afterwards to load a successful update.
+  myzsh-update — update my-zsh right now and reload the shell.
+  my_zsh_update_check 1 — check/download only, no shell reload;
+    my_zsh_do_update_check — check directly under the update lock.
   MY_ZSH_AUTOUPDATE=0 disables automatic checks.
   my-zsh-faq [ru|en] / myzsh-faq / zsh-faq / myzsh_faq — show this help.
     The installer saves the language in $XDG_CONFIG_HOME/my-zsh/faq-language
@@ -1227,6 +1229,19 @@ FAQ_EN
 myzsh_faq() { my-zsh-faq "$@"; }
 zsh-faq() { my-zsh-faq "$@"; }
 myzsh-faq() { my-zsh-faq "$@"; }
+
+# myzsh-update — принудительное обновление my-zsh + перезапуск оболочки.
+myzsh-update() {
+  emulate -L zsh
+  if my_zsh_update_check 1; then
+    exec zsh
+  else
+    print -u2 -- '[my-zsh] Обновление не удалось или уже актуальная версия.'
+    return 1
+  fi
+}
+myzsh_update() { myzsh-update "$@"; }
+my-zsh-update() { myzsh-update "$@"; }
 
 # User-installed optional tools (including teego).
 [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] || export PATH="$HOME/.local/bin:$PATH"
