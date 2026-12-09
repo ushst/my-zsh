@@ -78,6 +78,14 @@ plugins=(
   zsh-syntax-highlighting
 )
 
+# avit theme uses echotc (zsh/termcap) for cursor movement in RPROMPT.
+# Pre-load the module so the prompt never sees "cannot open shared object".
+# If the module is unavailable (Termux, containers, dumb terminal) — patch
+# echotc to a no-op so the theme still loads cleanly.
+if ! zmodload zsh/termcap 2>/dev/null; then
+  echotc() { :; }
+fi
+
 if [[ -r "$ZSH/oh-my-zsh.sh" ]]; then
   source "$ZSH/oh-my-zsh.sh"
 else
