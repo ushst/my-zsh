@@ -10,11 +10,11 @@ if [[ -z ${_MY_ZSH_LOADER_ACTIVE:-} && -s "${XDG_CONFIG_HOME:-$HOME/.config}/my-
 else
 
 typeset -gA MyZshUpdaterCfg
-# ush.st/zsh проксирует публичные файлы gitverse.ru/ushastoe/my-zsh.
+# ush.st/zsh проксирует публичные файлы github.com/ushst/my-zsh.
 # API коммитов GitVerse без токена отвечает 401, тогда берётся верхушка ветки.
 MyZshUpdaterCfg[repoRawBase]="https://ush.st/zsh"
 MyZshUpdaterCfg[repoRawCommit]="https://ush.st/zsh/commit"
-MyZshUpdaterCfg[repoCommitUrl]="https://api.gitverse.ru/repos/ushastoe/my-zsh/commits/main"
+MyZshUpdaterCfg[repoCommitUrl]="https://api.github.com/repos/ushst/my-zsh/commits/main"
 MyZshUpdaterCfg[remoteVersionPath]="version.txt"
 MyZshUpdaterCfg[remoteManagedPath]="zshrc.managed"
 MyZshUpdaterCfg[checkIntervalSeconds]=21600   # 6 hours
